@@ -185,7 +185,10 @@ const doiLinks = t => esc(t).replace(/doi:(10\.[^\s;,]+)/g, '<a href="https://do
 const POOR = 2.5;                                            // fit error (%) above which a fit is marked as poor
 // One data set = the spectra of one cell over time. Rule: the whole set is fitted with the same model —
 // 3 semicircles by default; 2 can be chosen. The tail is judged per spectrum.
-const S = {spectra: [], mode: 3, area: '', sym: false, skipL: true};       // skipL: leave the inductive points out of the fit (on by default)      // spectrum: {id, name, f, zr, zi, fit}
+const S = {spectra: [], mode: 3, area: '', sym: false, skipL: true, view: 'nyq'};      // view: 'nyq' (−Z″ against Z′) or 'bode' (|Z| and phase against frequency)
+const bode = () => S.view === 'bode', viewName = () => (bode() ? 'Bode' : 'Nyquist');
+const fApex = a => 1 / (TWO_PI * a.tau);                     // frequency at the top of a semicircle (ωτ = 1)
+// skipL: leave the inductive points out of the fit (on by default). spectrum: {id, name, f, zr, zi, fit}
 let seq = 0, busy = false;
 const unit = () => (+S.area > 0 ? 'Ω cm²' : 'Ω');
 const scale = () => (+S.area > 0 ? +S.area : 1) * (S.sym ? 0.5 : 1);      // area-specific; a symmetric cell holds two identical electrodes
@@ -275,6 +278,59 @@ function drawNyq(cv, s, rg) {
   g.restore();
 }
 
+// ---------------- Bode plots: |Z| and −phase against frequency (log axis), the same axes for every spectrum of the set ----------------
+const DEG = 180 / Math.PI, SUPC = {'-': '⁻', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹'};
+const pow10 = n => (n === 0 ? '1' : n === 1 ? '10' : '10' + String(n).replace(/[-0-9]/g, c => SUPC[c]));
+const fHz = f => { const p = v => +v.toPrecision(3); return f >= 1e6 ? p(f / 1e6) + ' MHz' : f >= 1000 ? p(f / 1000) + ' kHz' : f >= 1 ? p(f) + ' Hz' : p(f * 1000) + ' mHz'; };
+function bodeRange() {                            // fs: log10 of the frequency; ms: |Z| in display units; ps: −phase in degrees
+  const k = scale(); let f0 = Infinity, f1 = 0, m0 = Infinity, m1 = -Infinity, p0 = 0, p1 = -Infinity;
+  for (const s of S.spectra) for (let i = 0; i < s.f.length; i++) { const f = s.f[i], m = Math.hypot(s.zr[i], s.zi[i]) * k, p = Math.atan2(-s.zi[i], s.zr[i]) * DEG;
+    if (f < f0) f0 = f; if (f > f1) f1 = f; if (m < m0) m0 = m; if (m > m1) m1 = m; if (p < p0) p0 = p; if (p > p1) p1 = p; }
+  if (!isFinite(f0)) return {fs: [-2, 5], ms: [0, 1], ps: [0, 45]};
+  const dm = (m1 - m0) || 1, dp = (p1 - p0) || 1;
+  return {fs: [Math.log10(f0) - 0.15, Math.log10(f1) + 0.15], ms: [m0 - dm * 0.08, m1 + dm * 0.34], ps: [p0 - dp * 0.08, p1 + dp * 0.12]};   // room above |Z| for the frequency labels
+}
+function drawBode(cv, s, rg) {
+  const W = EXPORTING ? EXPO.W : cv.parentElement.clientWidth || 600, r = EXPORTING ? EXPO.px(300) / EXPO.W : window.devicePixelRatio || 1, k = scale(), fit = good(s);
+  const L = 66, R = 18, T = 10, G = 10, B = 44, pw = W - L - R, ph = Math.max(130, Math.min(210, Math.round(pw * 0.3)));
+  const H = T + 2 * ph + G + B; cv.width = W * r; cv.height = H * r; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  const g = cv.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, W, H);
+  const FONT = '12px -apple-system, "Segoe UI", sans-serif', X = lf => L + (lf - rg.fs[0]) / (rg.fs[1] - rg.fs[0]) * pw;
+  const panels = [{top: T, rng: rg.ms, lab: `|Z| (${unit()})`, val: (zr, zi) => Math.hypot(zr, zi) * k},
+                  {top: T + ph + G, rng: rg.ps, lab: '−phase (°)', val: (zr, zi) => Math.atan2(-zi, zr) * DEG}];
+  const o = fit && fit.model, i0 = fit ? fit.nSkip || 0 : 0, n = s.f.length;
+  const d0 = Math.ceil(rg.fs[0] - 1e-9), d1 = Math.floor(rg.fs[1] + 1e-9), every = pw / Math.max(1, d1 - d0) < 34 ? 2 : 1;
+  panels.forEach((P, pi) => {
+    const Y = v => P.top + ph - (v - P.rng[0]) / (P.rng[1] - P.rng[0]) * ph, last = pi === panels.length - 1;
+    g.font = FONT; g.fillStyle = '#1d2329'; g.strokeStyle = '#c9ced5'; g.lineWidth = 1; g.setLineDash([]);
+    g.strokeRect(L + .5, P.top + .5, pw, ph); g.beginPath();
+    for (let dcd = d0 - 1; dcd <= d1; dcd++) for (let m = 1; m <= 9; m++) { const lf = dcd + Math.log10(m); if (lf < rg.fs[0] || lf > rg.fs[1]) continue;      // decades and the 2…9 ticks between them
+      const x = Math.round(X(lf)) + .5, len = m === 1 ? 6 : 3; g.moveTo(x, P.top + ph); g.lineTo(x, P.top + ph - len);
+      if (m === 1 && last && (dcd - d0) % every === 0) { g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText(pow10(dcd), x, P.top + ph + 6); } }
+    const st = niceStep(P.rng[1] - P.rng[0], Math.max(3, ph / 42)), dec = Math.max(0, -Math.floor(Math.log10(st) + 1e-9));
+    g.textAlign = 'right'; g.textBaseline = 'middle';
+    for (let v = Math.ceil(P.rng[0] / st) * st; v <= P.rng[1] + st * 1e-6; v += st) { const y = Math.round(Y(v)) + .5; if (y < P.top + 7 && pi) continue; g.moveTo(L, y); g.lineTo(L + 5, y); g.fillText((+v.toFixed(dec)).toFixed(dec), L - 6, y); }
+    g.stroke();
+    g.save(); g.translate(16, P.top + ph / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(P.lab, 0, 0); g.restore();
+    g.save(); g.beginPath(); g.rect(L, P.top, pw, ph); g.clip();
+    if (pi && P.rng[0] < 0) { g.strokeStyle = '#e3e6ea'; g.beginPath(); g.moveTo(L, Math.round(Y(0)) + .5); g.lineTo(L + pw, Math.round(Y(0)) + .5); g.stroke(); }
+    if (o) {
+      o.arcs.forEach((a, i) => {                    // where each semicircle has its top: a dashed line in the colour it has in the Nyquist plot
+        const x = Math.round(X(Math.log10(fApex(a)))) + .5, c = ARC_COL[Math.min(i, 2)];
+        g.strokeStyle = c; g.lineWidth = 1.2; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(x, P.top); g.lineTo(x, P.top + ph); g.stroke(); g.setLineDash([]);
+        if (!pi) { const t = `${i ? 'Rct_' + i : 'contact'} ${fHz(fApex(a))}`; g.font = '600 11.5px -apple-system, "Segoe UI", sans-serif'; g.fillStyle = i ? c : '#6b6b6b'; g.textBaseline = 'top';
+          const right = x + 5 + g.measureText(t).width > L + pw - 2; g.textAlign = right ? 'right' : 'left'; g.fillText(t, right ? x - 5 : x + 5, P.top + 5 + i * 14); } });
+      g.strokeStyle = '#111'; g.lineWidth = 1.7; g.beginPath();                    // total fit over the fitted range
+      const m0 = Math.log(s.f[i0]), m1 = Math.log(s.f[n - 1]); for (let i = 0; i <= 400; i++) { const f = Math.exp(m0 + (m1 - m0) * i / 400), z = zModel(o, f), x = X(Math.log10(f)), y = Y(P.val(z[0], z[1])); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke();
+    }
+    g.lineWidth = 1.1; g.fillStyle = '#fff';                                      // data; the inductive points left out of the fit are lighter
+    for (let i = 0; i < n; i++) { g.strokeStyle = fit && i < i0 ? '#c5cbd3' : '#6b7480'; g.beginPath(); g.arc(X(Math.log10(s.f[i])), Y(P.val(s.zr[i], s.zi[i])), 3, 0, 7); g.fill(); g.stroke(); }
+    g.restore();
+  });
+  g.font = FONT; g.fillStyle = '#1d2329'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText('Frequency (Hz)', L + pw / 2, H - 8);
+}
+const plotRange = () => (bode() ? bodeRange() : commonRange()), drawPlot = (cv, s, rg) => (bode() ? drawBode : drawNyq)(cv, s, rg);
+
 // ---------------- page layout ----------------
 function build() {
   const tb = $('.toolbar[data-pane=eis]'), sec = $('section[data-pane=eis]'); if (!tb || !sec) return;
@@ -286,9 +342,10 @@ function build() {
     <label>electrode area <input type="number" id="e_area" min="0" step="any" style="width:70px" placeholder="—"> cm²</label>
     <label title="Two identical electrodes: values are divided by two"><input type="checkbox" id="e_sym"> symmetric cell (÷ 2)</label>
     <label title="Off: all points are fitted, with an inductor in the model. On: the points with −Z″ &lt; 0 at the high-frequency end are not used (drawn in light grey) and the model has no inductor. Applies to the whole set."><input type="checkbox" id="e_skipl" checked> leave out inductive points</label>
-    <span class="sp"></span>
+    <span class="seg" id="e_view" title="Nyquist: −Z″ against Z′. Bode: |Z| and phase against frequency. The pictures and the Excel file follow the plot that is shown"><button type="button" data-v="nyq">Nyquist</button><button type="button" data-v="bode">Bode</button></span>
+    <span class="sp" style="display:inline-flex;gap:10px">
     <button type="button" id="e_clear">Clear</button>
-    <button type="button" id="e_export" class="primary" title="Excel file: sheet Results with R_HFI and R_ct of every spectrum, then one sheet for each spectrum with the measured points and the fitted curve">Export results</button>`;
+    <button type="button" id="e_export" class="primary" title="Excel file: sheet Results with R_HFI, R_ct, Rct_1, Rct_2 and the frequency at the top of each semicircle, then one sheet for each spectrum with the measured points and the fitted curve, as Nyquist or Bode data like the plots shown">Export results</button></span>`;
   sec.innerHTML = `
     <div id="e_msg" style="padding:6px 16px 0;font-size:13px;color:var(--muted);min-height:6px"></div>
     <div id="e_warn" hidden style="margin:6px 16px 0;padding:7px 12px;border:1px solid #f0d9a0;background:#fff6e0;border-radius:7px;font-size:13px"></div>
@@ -312,6 +369,7 @@ function build() {
   $('#e_area').oninput = e => { S.area = e.target.value; render(); };
   $('#e_sym').onchange = e => { S.sym = e.target.checked; render(); };
   $('#e_skipl').onchange = e => { S.skipL = e.target.checked; if (NQP.log) NQP.log('eis_inductive', {skip: S.skipL}); refitAll(); };
+  $('#e_view').onclick = e => { const v = e.target.dataset && e.target.dataset.v; if (!v || v === S.view) return; S.view = v; if (NQP.log) NQP.log('eis_view', {view: v}); render(); };
   $('#e_clear').onclick = () => { S.spectra = []; S.mode = 3; msg(''); render(); };
   $('#e_export').onclick = exportCsv;
   let rt; new ResizeObserver(() => { if (sec.hidden) return; clearTimeout(rt); rt = setTimeout(drawAll, 80); }).observe(sec);
@@ -320,16 +378,16 @@ const headHtml = s => { const k = scale(), u = unit(), f = good(s), poor = f && 
   return `<span class="t" title="${esc(s.name)}"><bdi>${esc(s.name)}</bdi></span>
     <span class="opts">${!s.fit ? 'fitting…' : !f ? '<b style="color:#b00">could not be fitted</b>' : `R_HFI <b>${fmt(f.R_HFI * k)}</b> · R_ct <b>${fmt(f.R_ct * k)}</b> · width <b>${fmt((f.R_contact + f.R_ct) * k)}</b> ${u} · ${f.tail ? 'tail' : 'no tail'} · <span style="${poor ? 'color:#b00;font-weight:600' : ''}">error ${f.err.toFixed(2)} %</span>`}</span>
     <button type="button" class="expbtn" data-copy="${s.id}" title="Copy the picture to the clipboard">Copy</button><button type="button" class="expbtn" data-png="${s.id}">PNG</button>`; };
-function drawAll() { const rg = commonRange(); for (const s of S.spectra) { const cv = $('#cv_' + s.id); if (cv) drawNyq(cv, s, rg); } }
+function drawAll() { const rg = plotRange(); for (const s of S.spectra) { const cv = $('#cv_' + s.id); if (cv) drawPlot(cv, s, rg); } }
 function renderRow(s) {                           // after one fit: its card, the table and the banner (the common axes may have moved)
   const c = $('#card_' + s.id); if (c) { $('.bar', c).innerHTML = headHtml(s); hookCard(c, s); }
   renderTable(); drawAll();
 }
 function hookCard(c, s) {
-  const pic = () => { const cv = $('#cv_' + s.id), rg = commonRange();
-    EXPORTING = true; try { drawNyq(cv, s, rg); } finally { EXPORTING = false; }
-    const c2 = fitWidth(cv, 0, cv.width, cv.width); drawNyq(cv, s, rg); return c2; };
-  const save = () => putPic(pic(), 'eis_' + s.name + '.png', null), copy = () => putPic(pic(), '', k);
+  const pic = () => { const cv = $('#cv_' + s.id), rg = plotRange();
+    EXPORTING = true; try { drawPlot(cv, s, rg); } finally { EXPORTING = false; }
+    const c2 = fitWidth(cv, 0, cv.width, cv.width); drawPlot(cv, s, rg); return c2; };
+  const save = () => putPic(pic(), 'eis_' + s.name + '_' + viewName() + '.png', null), copy = () => putPic(pic(), '', k);
   const b = $('[data-png]', c); if (b) b.onclick = save;
   const k = $('[data-copy]', c); if (k) k.onclick = copy; }
 function renderTable() {
@@ -357,7 +415,7 @@ function renderTable() {
 function render() {
   save();
   const sec = $('section[data-pane=eis]'); if (!sec || sec.hidden) return;
-  $('#e_mode').value = String(S.mode);
+  $('#e_mode').value = String(S.mode); for (const b of document.querySelectorAll('#e_view button')) b.classList.toggle('on', b.dataset.v === S.view);
   const box = $('#e_plots');
   box.innerHTML = S.spectra.length ? S.spectra.map(s => `<div class="mod" id="card_${s.id}"><div class="bar">${headHtml(s)}</div><div class="plot"><canvas id="cv_${s.id}"></canvas></div></div>`).join('')
     : '<div class="mod"><div class="note" style="padding:14px 4px">Drop the impedance files of one cell (frequency, Z′, Z″) on the box above. They are listed here one below the other and fitted as soon as they are loaded, all with the same model.</div></div>';
@@ -398,25 +456,29 @@ function xlsx(sheets) {                           // sheets: [{name, rows, width
 NQP.xlsx = xlsx;                                  // index.html: Export Excel of the cycling plots
 function exportBook() {
   const k = scale(), u = unit().replace('Ω', 'ohm').replace('²', '2'), n6 = v => +(+v).toPrecision(6);
-  const res = [['spectrum', `R_HFI (${u})`, `R_ct (${u})`, `semicircle width = R_contact + R_ct (${u})`, `R_contact (${u})`, 'semicircles', 'diffusion tail', 'fit error (%), points with -Z\'\' >= 0', 'fit error (%), all points', 'inductive points']];
-  for (const q of S.spectra) { const t = good(q); res.push([q.name, t ? n6(t.R_HFI * k) : '', t ? n6(t.R_ct * k) : '', t ? n6((t.R_contact + t.R_ct) * k) : '', t ? n6(t.R_contact * k) : '', S.mode, t ? (t.tail ? 'yes' : 'no') : '', t ? +t.err.toFixed(2) : 'failed', t && t.errAll != null ? +t.errAll.toFixed(2) : '', t ? (t.nSkip ? `${t.nSkip} left out` : t.L ? 'fitted with an inductor' : 'none') : '']); }
+  const res = [['spectrum', `R_HFI (${u})`, `R_ct (${u})`, `Rct_1 (${u})`, `Rct_2 (${u})`, 'f at top of Rct_1 (Hz)', 'f at top of Rct_2 (Hz)', `semicircle width = R_contact + R_ct (${u})`, `R_contact (${u})`, 'semicircles', 'diffusion tail', 'fit error (%), points with -Z\'\' >= 0', 'fit error (%), all points', 'inductive points']];
+  for (const q of S.spectra) { const t = good(q); const A = t ? t.model.arcs : [], a1 = A[1], a2 = A[2];      // arc 0 is the contact; R_ct = Rct_1 (+ Rct_2 with 3 semicircles)
+    res.push([q.name, t ? n6(t.R_HFI * k) : '', t ? n6(t.R_ct * k) : '', a1 ? n6(a1.R * k) : '', a2 ? n6(a2.R * k) : '', a1 ? n6(fApex(a1)) : '', a2 ? n6(fApex(a2)) : '', t ? n6((t.R_contact + t.R_ct) * k) : '', t ? n6(t.R_contact * k) : '', S.mode, t ? (t.tail ? 'yes' : 'no') : '', t ? +t.err.toFixed(2) : 'failed', t && t.errAll != null ? +t.errAll.toFixed(2) : '', t ? (t.nSkip ? `${t.nSkip} left out` : t.L ? 'fitted with an inductor' : 'none') : '']); }
+  res.push([]); res.push(['Rct_1, Rct_2: diameters of the semicircles after the first one (contact), from high to low frequency; R_ct is their sum. f at top: frequency at the top of that semicircle, 1 / (2 pi tau).']);
   res.push([]); for (const c of CITE) res.push([c]);
   // one sheet for each spectrum: measured points and the fit at the same frequencies. Inductive points that were left out of the fit are not listed.
-  const used = new Set(['results']), sheets = [{name: 'Results', rows: res, widths: [34, 12, 12, 16, 14, 12, 12, 14, 14, 22]}];
+  const used = new Set(['results']), sheets = [{name: 'Results', rows: res, widths: [34, 12, 12, 12, 12, 14, 14, 16, 14, 12, 12, 14, 14, 22]}];
   const sheetName = (nm, n) => {                  // Excel: at most 31 characters, none of [ ] : * ? / \, no ' at either end, no two alike
     const base = String(nm).replace(/[\[\]:*?\/\\]/g, '_').replace(/^'+|'+$/g, '').trim() || 'spectrum ' + n; let s = base.slice(-31);        // the end of a name is what tells the spectra of a series apart
     for (let k = 2; used.has(s.toLowerCase()); k++) { const t = ' (' + k + ')'; s = base.slice(-(31 - t.length)) + t; }
     used.add(s.toLowerCase()); return s; };
-  S.spectra.forEach((q, b) => { const t = good(q), i0 = t ? t.nSkip || 0 : 0, rows = [[q.name], ['f (Hz)', `Z' (${u})`, `-Z'' (${u})`, `fit Z' (${u})`, `fit -Z'' (${u})`]];
-    for (let i = i0; i < q.f.length; i++) { const z = t ? zModel(t.model, q.f[i]) : null; rows.push([q.f[i], n6(q.zr[i] * k), n6(-q.zi[i] * k), z ? n6(z[0] * k) : '', z ? n6(-z[1] * k) : '']); }
+  S.spectra.forEach((q, b) => { const t = good(q), i0 = t ? t.nSkip || 0 : 0, B = bode(), mag = (zr, zi) => n6(Math.hypot(zr, zi) * k), ph = (zr, zi) => n6(Math.atan2(-zi, zr) * DEG),
+      rows = [[q.name], B ? ['f (Hz)', `|Z| (${u})`, '-phase (deg)', `fit |Z| (${u})`, 'fit -phase (deg)'] : ['f (Hz)', `Z' (${u})`, `-Z'' (${u})`, `fit Z' (${u})`, `fit -Z'' (${u})`]];
+    for (let i = i0; i < q.f.length; i++) { const z = t ? zModel(t.model, q.f[i]) : null;
+      rows.push(B ? [q.f[i], mag(q.zr[i], q.zi[i]), ph(q.zr[i], q.zi[i]), z ? mag(z[0], z[1]) : '', z ? ph(z[0], z[1]) : ''] : [q.f[i], n6(q.zr[i] * k), n6(-q.zi[i] * k), z ? n6(z[0] * k) : '', z ? n6(-z[1] * k) : '']); }
     sheets.push({name: sheetName(q.name, b + 1), rows, widths: [14, 14, 14, 14, 14]}); });
   return xlsx(sheets);
 }
 function exportCsv() {                            // name kept; the file is an Excel workbook: sheet Results and one sheet for each spectrum
   if (!S.spectra.length) return msg('Nothing to export');
   const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-  const a = document.createElement('a'); a.href = URL.createObjectURL(exportBook()); a.download = `${stamp}_EIS_RHFI_Rct.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  if (NQP.log) NQP.log('eis_export', {n: S.spectra.length});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(exportBook()); a.download = `${stamp}_EIS_RHFI_Rct_${viewName()}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  if (NQP.log) NQP.log('eis_export', {n: S.spectra.length, view: S.view});
 }
 if (typeof window !== 'undefined') window.NQP_eisBook = exportBook;      // for checking the file from the console
 
@@ -424,11 +486,12 @@ if (typeof window !== 'undefined') window.NQP_eisBook = exportBook;      // for 
 let saveT = null, ready = false;
 function save() {
   if (!ready || !NQP.idb) return;
-  clearTimeout(saveT); saveT = setTimeout(() => { NQP.idb.set('eis', {spectra: S.spectra, mode: S.mode, area: S.area, sym: S.sym, skipL: S.skipL, dv: 2, seq, fv: FITV}).catch(() => {}); }, 600);
+  clearTimeout(saveT); saveT = setTimeout(() => { NQP.idb.set('eis', {spectra: S.spectra, mode: S.mode, area: S.area, sym: S.sym, skipL: S.skipL, view: S.view, dv: 2, seq, fv: FITV}).catch(() => {}); }, 600);
 }
 async function restore() {
   try { const r = NQP.idb && await NQP.idb.get('eis');
-    if (r && Array.isArray(r.spectra)) { Object.assign(S, {spectra: r.spectra, mode: r.fv !== FITV ? 3 : r.mode === 2 ? 2 : 3, area: r.area || '', sym: !!r.sym, skipL: r.dv === 2 ? !!r.skipL : true});     // dv 2: saved after leaving out the inductive points became the default seq = r.seq || r.spectra.length;      // sets saved with an older fitting method start again with the default model
+    if (r && Array.isArray(r.spectra)) { Object.assign(S, {spectra: r.spectra, mode: r.fv !== FITV ? 3 : r.mode === 2 ? 2 : 3, area: r.area || '', sym: !!r.sym, skipL: r.dv === 2 ? !!r.skipL : true, view: r.view === 'bode' ? 'bode' : 'nyq'});     // dv 2: saved after leaving out the inductive points became the default
+      seq = Math.max(r.seq || 0, r.spectra.length, ...r.spectra.map(q => +String(q.id).slice(1) || 0));      // new spectra never get the id of a restored one. Sets saved with an older fitting method start again with the default model
       for (const q of S.spectra) if (q.fit && (q.fit.v !== FITV || (r.dv !== 2 && !r.skipL))) q.fit = null;        // fitted with an older method: fit again
       if ($('#e_area')) { $('#e_area').value = S.area; $('#e_sym').checked = S.sym; $('#e_skipl').checked = S.skipL; } } } catch {}
   ready = true;

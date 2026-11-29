@@ -214,6 +214,8 @@
   #r_msg, #xr_msg { padding:6px 16px 0; font-size:13px; color:var(--muted); min-height:6px; }
   .rgrid { display:grid; grid-template-columns:minmax(0, var(--rl, 1fr)) minmax(0, var(--rr, 1fr)); gap:12px; padding:8px 16px 40px; align-items:start; }
   /* EIS: plots one below the other on the left, results table fixed on the right */
+  .seg { display:inline-flex; } .seg button { border-radius:0; margin:0; } .seg button:first-child { border-radius:7px 0 0 7px; } .seg button:last-child { border-radius:0 7px 7px 0; margin-left:-1px; }
+  .seg button.on, .seg button.on:hover { background:var(--accent); color:#fff; border-color:var(--accent); }
   .egrid { display:grid; grid-template-columns:minmax(0, 3fr) minmax(300px, 2fr); gap:12px; padding:8px 16px 40px; align-items:start; }
   .egrid #e_plots, .egrid #d_plots { display:grid; grid-template-columns:minmax(0, 1fr); gap:10px; min-width:0; } .egrid .mod { min-width:0; }   /* the cards never grow wider than their column (long file names) */
   .egrid .mod .bar .t { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:80px; flex:0 1 auto; max-width:100%; direction:rtl; text-align:left; }   /* a long name is cut at its start: the end (step, cycle) stays visible */
@@ -325,7 +327,7 @@ window.putPic = async (canvas, name, copyBtn) => {
 <body>
 <div id="top">
 <header>
-  <h1>CellPeek - DAL <span style="font-weight:400;color:#6b7480;font-size:12px"><a href="#" id="ver" title="Version history">beta 0.4.2</a> · by <a href="https://www.yang-dal.com/" target="_blank" rel="noopener">Chongyin Yang</a></span></h1>
+  <h1>CellPeek - DAL <span style="font-weight:400;color:#6b7480;font-size:12px"><a href="#" id="ver" title="Version history">beta 0.4.3</a> · by <a href="https://www.yang-dal.com/" target="_blank" rel="noopener">Chongyin Yang</a></span></h1>
   <nav id="tabs" role="tablist">
     <button type="button" role="tab" data-tab="neware">Neware Cycling</button>
     <button type="button" role="tab" data-tab="raman">Raman Fitting</button>
@@ -394,15 +396,15 @@ window.putPic = async (canvas, name, copyBtn) => {
 </section>
 
 <script src="static/uPlot.iife.min.js"></script>
-<script src="config.js?v=0.4.2&b=62"></script>
-<script src="versions.js?v=0.4.2&b=62"></script>
-<script src="data.js?v=0.4.2&b=62"></script>
-<script src="auth.js?v=0.4.2&b=62"></script>
-<script src="find.js?v=0.4.2&b=62"></script>
-<script src="raman.js?v=0.4.2&b=62"></script>
-<script src="xps.js?v=0.4.2&b=62"></script>
-<script src="eis.js?v=0.4.2&b=62"></script>
-<script src="drt.js?v=0.4.2&b=62"></script>
+<script src="config.js?v=0.4.3&b=63"></script>
+<script src="versions.js?v=0.4.3&b=63"></script>
+<script src="data.js?v=0.4.3&b=63"></script>
+<script src="auth.js?v=0.4.3&b=63"></script>
+<script src="find.js?v=0.4.3&b=63"></script>
+<script src="raman.js?v=0.4.3&b=63"></script>
+<script src="xps.js?v=0.4.3&b=63"></script>
+<script src="eis.js?v=0.4.3&b=63"></script>
+<script src="drt.js?v=0.4.3&b=63"></script>
 <dialog id="upd" class="small">
   <div class="eh"><span>New version of CellPeek</span><button type="button" id="upd_x">✕</button></div>
   <div class="sb"><p id="upd_txt">A newer version of CellPeek is available.</p>
