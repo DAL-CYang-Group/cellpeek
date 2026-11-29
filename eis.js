@@ -345,7 +345,7 @@ function build() {
     <span class="seg" id="e_view" title="Nyquist: −Z″ against Z′. Bode: |Z| and phase against frequency. The pictures and the Excel file follow the plot that is shown"><button type="button" data-v="nyq">Nyquist</button><button type="button" data-v="bode">Bode</button></span>
     <span class="sp" style="display:inline-flex;gap:10px">
     <button type="button" id="e_clear">Clear</button>
-    <button type="button" id="e_export" class="primary" title="Excel file: sheet Results with R_HFI, R_ct, Rct_1, Rct_2 and the frequency at the top of each semicircle, then one sheet for each spectrum with the measured points and the fitted curve, as Nyquist or Bode data like the plots shown">Export results</button></span>`;
+    <button type="button" id="e_export" class="primary" title="Excel file: sheet Results with R_HFI, R_ct, Rct_1, Rct_2, R_contact and the frequency at the top of each semicircle, then one sheet for each spectrum with the measured points and the fitted curve, as Nyquist or Bode data like the plots shown">Export results</button></span>`;
   sec.innerHTML = `
     <div id="e_msg" style="padding:6px 16px 0;font-size:13px;color:var(--muted);min-height:6px"></div>
     <div id="e_warn" hidden style="margin:6px 16px 0;padding:7px 12px;border:1px solid #f0d9a0;background:#fff6e0;border-radius:7px;font-size:13px"></div>
@@ -456,13 +456,13 @@ function xlsx(sheets) {                           // sheets: [{name, rows, width
 NQP.xlsx = xlsx;                                  // index.html: Export Excel of the cycling plots
 function exportBook() {
   const k = scale(), u = unit().replace('Ω', 'ohm').replace('²', '2'), n6 = v => +(+v).toPrecision(6);
-  const res = [['spectrum', `R_HFI (${u})`, `R_ct (${u})`, `Rct_1 (${u})`, `Rct_2 (${u})`, 'f at top of Rct_1 (Hz)', 'f at top of Rct_2 (Hz)', `semicircle width = R_contact + R_ct (${u})`, `R_contact (${u})`, 'semicircles', 'diffusion tail', 'fit error (%), points with -Z\'\' >= 0', 'fit error (%), all points', 'inductive points']];
+  const res = [['spectrum', `R_HFI (${u})`, `R_ct (${u})`, `Rct_1 (${u})`, `Rct_2 (${u})`, 'f at top of Rct_1 (Hz)', 'f at top of Rct_2 (Hz)', `semicircle width = R_contact + R_ct (${u})`, `R_contact (${u})`, 'f at top of R_contact (Hz)', 'semicircles', 'diffusion tail', 'fit error (%), points with -Z\'\' >= 0', 'fit error (%), all points', 'inductive points']];
   for (const q of S.spectra) { const t = good(q); const A = t ? t.model.arcs : [], a1 = A[1], a2 = A[2];      // arc 0 is the contact; R_ct = Rct_1 (+ Rct_2 with 3 semicircles)
-    res.push([q.name, t ? n6(t.R_HFI * k) : '', t ? n6(t.R_ct * k) : '', a1 ? n6(a1.R * k) : '', a2 ? n6(a2.R * k) : '', a1 ? n6(fApex(a1)) : '', a2 ? n6(fApex(a2)) : '', t ? n6((t.R_contact + t.R_ct) * k) : '', t ? n6(t.R_contact * k) : '', S.mode, t ? (t.tail ? 'yes' : 'no') : '', t ? +t.err.toFixed(2) : 'failed', t && t.errAll != null ? +t.errAll.toFixed(2) : '', t ? (t.nSkip ? `${t.nSkip} left out` : t.L ? 'fitted with an inductor' : 'none') : '']); }
+    res.push([q.name, t ? n6(t.R_HFI * k) : '', t ? n6(t.R_ct * k) : '', a1 ? n6(a1.R * k) : '', a2 ? n6(a2.R * k) : '', a1 ? n6(fApex(a1)) : '', a2 ? n6(fApex(a2)) : '', t ? n6((t.R_contact + t.R_ct) * k) : '', t ? n6(t.R_contact * k) : '', A[0] ? n6(fApex(A[0])) : '', S.mode, t ? (t.tail ? 'yes' : 'no') : '', t ? +t.err.toFixed(2) : 'failed', t && t.errAll != null ? +t.errAll.toFixed(2) : '', t ? (t.nSkip ? `${t.nSkip} left out` : t.L ? 'fitted with an inductor' : 'none') : '']); }
   res.push([]); res.push(['Rct_1, Rct_2: diameters of the semicircles after the first one (contact), from high to low frequency; R_ct is their sum. f at top: frequency at the top of that semicircle, 1 / (2 pi tau).']);
   res.push([]); for (const c of CITE) res.push([c]);
   // one sheet for each spectrum: measured points and the fit at the same frequencies. Inductive points that were left out of the fit are not listed.
-  const used = new Set(['results']), sheets = [{name: 'Results', rows: res, widths: [34, 12, 12, 12, 12, 14, 14, 16, 14, 12, 12, 14, 14, 22]}];
+  const used = new Set(['results']), sheets = [{name: 'Results', rows: res, widths: [34, 12, 12, 12, 12, 14, 14, 16, 14, 14, 12, 12, 14, 14, 22]}];
   const sheetName = (nm, n) => {                  // Excel: at most 31 characters, none of [ ] : * ? / \, no ' at either end, no two alike
     const base = String(nm).replace(/[\[\]:*?\/\\]/g, '_').replace(/^'+|'+$/g, '').trim() || 'spectrum ' + n; let s = base.slice(-31);        // the end of a name is what tells the spectra of a series apart
     for (let k = 2; used.has(s.toLowerCase()); k++) { const t = ' (' + k + ')'; s = base.slice(-(31 - t.length)) + t; }
