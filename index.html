@@ -1028,7 +1028,7 @@ function thinCurves(arrs, maxPts) {
 }
 const massOf = c => { for (const e of c.data.cycles) if (e.qd > 0 && e.qd_mAh > 0) return e.qd_mAh / e.qd; return null; };   // g, from mAh and mAh/g of one cycle
 // what the two per-cell modules draw: curves(c, e) -> [[label, [X, Y]], ...] for one cycle e = {chg: [Q, V], dis: [Q, V]}
-const dqdvKind = s => ({name: 'dQdV', xlab: () => 'Voltage (V)', ylab: 'dQ/dV (mAh g⁻¹ V⁻¹)', few: 'Too few points for dQ/dV',
+const dqdvKind = s => ({name: 'dQdV', tag: true, xlab:() => 'Voltage (V)', ylab: 'dQ/dV (mAh g⁻¹ V⁻¹)', few: 'Too few points for dQ/dV',
   note: 'Charge up, discharge down; cycles from dark to light (drag to zoom, double-click to reset)',
   curves: (c, e) => [['chg', 1], ['dis', -1]].map(([st, sg]) => [st, e[st] && dqdv(e[st][0], e[st][1], s.smooth, sg)])});
 const vqKind = s => { const f = c => s.unit === 'mAh' ? massOf(c) : 1;
@@ -1061,7 +1061,7 @@ async function cyclePlots(m, s, el, K) {     // one plot for each cell, one colo
       axes: [AX('x', 34), AX('y', 72)],
       series: [{}].concat(ser)}, uPlot.join(arrs), pp);
     axisOverlay(u, m, xlab, K.ylab);
-    u.exp = {kind: 'line', name: K.name + '_' + c.bc, xlab, ylab: K.ylab, items: items.filter(i => i.data.length), bc: c.bc, file: c.file};
+    u.exp = {kind: 'line', name: K.name + '_' + c.bc, xlab, ylab: K.ylab, items: items.filter(i => i.data.length), bc: c.bc, file: c.file, tag: K.tag ? c.bc : ''};   // tag: written inside the box of the PNG, upper left
     $('.expbtn', box).onclick = () => openExport(u);
     plots.push(u);
   }
@@ -1160,6 +1160,7 @@ function drawFig(cv, T, st, scale) {
       if ((pi > 0 && y < top + 9) || (!last && y > top + bh - 9)) continue;        // a number on a shared edge would run into the neighbour's
       g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(p.yfmt(v), padL - 6, y);
     }
+    if (e.tag) { g.font = `bold 13px ${EXPF}`; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText(e.tag, padL + 12, top + 11); }   // dQ/dV: the barcode, inside the box
     if (last) drawRich(g, T.xlab, padL + bw / 2, top + bh + 38, 15);               // close under the tick labels
     g.save(); g.translate(padL - 6 - tickW - 9, top + bh / 2); g.rotate(-Math.PI / 2); drawRich(g, e.ylab, 0, 0, n === 1 ? 15 : 14); g.restore();
     if (p.ends.length) {
