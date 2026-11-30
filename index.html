@@ -396,15 +396,15 @@ window.putPic = async (canvas, name, copyBtn) => {
 </section>
 
 <script src="static/uPlot.iife.min.js"></script>
-<script src="config.js?v=0.4.3&b=64"></script>
-<script src="versions.js?v=0.4.3&b=64"></script>
-<script src="data.js?v=0.4.3&b=64"></script>
-<script src="auth.js?v=0.4.3&b=64"></script>
-<script src="find.js?v=0.4.3&b=64"></script>
-<script src="raman.js?v=0.4.3&b=64"></script>
-<script src="xps.js?v=0.4.3&b=64"></script>
-<script src="eis.js?v=0.4.3&b=64"></script>
-<script src="drt.js?v=0.4.3&b=64"></script>
+<script src="config.js?v=0.4.3&b=65"></script>
+<script src="versions.js?v=0.4.3&b=65"></script>
+<script src="data.js?v=0.4.3&b=65"></script>
+<script src="auth.js?v=0.4.3&b=65"></script>
+<script src="find.js?v=0.4.3&b=65"></script>
+<script src="raman.js?v=0.4.3&b=65"></script>
+<script src="xps.js?v=0.4.3&b=65"></script>
+<script src="eis.js?v=0.4.3&b=65"></script>
+<script src="drt.js?v=0.4.3&b=65"></script>
 <dialog id="upd" class="small">
   <div class="eh"><span>New version of CellPeek</span><button type="button" id="upd_x">✕</button></div>
   <div class="sb"><p id="upd_txt">A newer version of CellPeek is available.</p>
@@ -448,6 +448,7 @@ window.putPic = async (canvas, name, copyBtn) => {
     <div class="pv"><canvas id="expcv"></canvas></div>
     <div class="side">
       <h4>Legend (colour · text)</h4><div class="legrows" id="explist"></div>
+      <button type="button" id="exppal" hidden title="Back to the colours of the plot; the colours you chose are forgotten" style="align-self:flex-start;font-size:12px;padding:2px 8px">Default colours</button>
       <label><input type="checkbox" id="expfill"> Filled markers</label>
       <label><input type="checkbox" id="explegon" checked> Show legend</label>
       <label id="exppctrow"><input type="checkbox" id="exppct" checked> Retention (%) of the last cycle at the right</label>
@@ -1114,7 +1115,7 @@ function drawRich(g, text, x, y, px) {   // centred at x, baseline y
 }
 // A figure T = {panels: [{e, Y}], X, xlab, items, kind, name, title}: one panel for the PNG of a single plot, several stacked on one
 // x axis for the combined PNG. e = the plot's u.exp; X, Y = {lo, hi, st}; items = legend entries (each cell once).
-function figOf(u) { return {panels: [{e: u.exp, Y: expRange(u, 'y')}], X: expRange(u, 'x'), xlab: u.exp.xlab, items: u.exp.items, kind: u.exp.kind, name: u.exp.name, title: u.expTitle || u.exp.name}; }
+function figOf(u) { return {panels: [{e: u.exp, Y: expRange(u, 'y')}], X: expRange(u, 'x'), xlab: u.exp.xlab, items: u.exp.items, kind: u.exp.kind, name: u.exp.name, pal: u.exp.tag ? 'dqdv' : '', title: u.expTitle || u.exp.name}; }
 function drawFig(cv, T, st, scale) {
   const g = cv.getContext('2d'), n = T.panels.length, X = T.X, dec = s => Math.max(0, -Math.floor(Math.log10(s) + 1e-9));
   const withSt = list => list.map(i => ({...i, color: st.col[i.key] || i.color, label: st.lab[i.key] ?? i.label}));
@@ -1186,14 +1187,23 @@ function figPic(dpi) { const c0 = document.createElement('canvas'); drawFig(c0, 
   const cv = document.createElement('canvas'); drawFig(cv, EXPT, EXPST, EXPO.px(dpi) / c0.width); return cv; }
 async function expSize() { const dpi = EXPO.dpi, cv = figPic(dpi), b = await pngBlob(cv, dpi);
   $('#expsize').textContent = `8.5 × ${(cv.height / dpi * 2.54).toFixed(1)} cm · ${kB(b.size)}`; }
+const palGet = id => { try { const p = JSON.parse(localStorage.getItem('nqp_pal_' + id) || '{}'); return p && typeof p === 'object' ? p : {}; } catch (e) { return {}; } };
+const palSet = (id, p) => { try { Object.keys(p).length ? localStorage.setItem('nqp_pal_' + id, JSON.stringify(p)) : localStorage.removeItem('nqp_pal_' + id); } catch (e) {} };
 function openExport(u) { if (!u || !u.exp || !u.exp.items.length) { status('Nothing to export'); return; } openFig(figOf(u)); }
 function openFig(T) {
   EXPT = T;
   EXPST.col = {}; EXPST.lab = {};
   $('#exptitle').textContent = 'Export PNG · ' + T.title;
   $('#explist').innerHTML = T.items.map(i => `<input type="color" data-key="${i.key}" value="${i.color}"><input type="text" data-key="${i.key}" value="${i.label}">`).join('');
-  $('#explist').querySelectorAll('input').forEach(inp => inp.oninput = () => {
-    (inp.type === 'color' ? EXPST.col : EXPST.lab)[inp.dataset.key] = inp.value; expRedraw(); });
+  // dQ/dV: the colours chosen in this window are remembered (1st curve, 2nd curve, ...) and used again in the next dQ/dV export
+  const pal = T.pal ? palGet(T.pal) : {};
+  $('#explist').querySelectorAll('input').forEach(inp => { const k = inp.dataset.key, n = T.items.findIndex(i => i.key === k);
+    if (inp.type === 'color' && pal[n]) { inp.value = pal[n]; EXPST.col[k] = pal[n]; }
+    inp.oninput = () => { (inp.type === 'color' ? EXPST.col : EXPST.lab)[k] = inp.value;
+      if (T.pal && inp.type === 'color') { const p = palGet(T.pal); p[n] = inp.value; palSet(T.pal, p); $('#exppal').hidden = false; }
+      expRedraw(); }; });
+  $('#exppal').hidden = !Object.keys(pal).length;
+  $('#exppal').onclick = () => { palSet(T.pal, {}); openFig(T); };
   $('#expdpi').value = String(EXPO.dpi); $('#expsize').textContent = '';
   $('#expfill').checked = EXPST.fill; $('#explegon').checked = EXPST.legend; $('#exppct').checked = EXPST.pct;
   $('#exppctrow').hidden = !T.panels.some(p => p.e.endPct);                         // only for plots of normalized capacity
