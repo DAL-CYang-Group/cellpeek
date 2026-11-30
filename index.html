@@ -396,15 +396,15 @@ window.putPic = async (canvas, name, copyBtn) => {
 </section>
 
 <script src="static/uPlot.iife.min.js"></script>
-<script src="config.js?v=0.4.3&b=65"></script>
-<script src="versions.js?v=0.4.3&b=65"></script>
-<script src="data.js?v=0.4.3&b=65"></script>
-<script src="auth.js?v=0.4.3&b=65"></script>
-<script src="find.js?v=0.4.3&b=65"></script>
-<script src="raman.js?v=0.4.3&b=65"></script>
-<script src="xps.js?v=0.4.3&b=65"></script>
-<script src="eis.js?v=0.4.3&b=65"></script>
-<script src="drt.js?v=0.4.3&b=65"></script>
+<script src="config.js?v=0.4.3&b=66"></script>
+<script src="versions.js?v=0.4.3&b=66"></script>
+<script src="data.js?v=0.4.3&b=66"></script>
+<script src="auth.js?v=0.4.3&b=66"></script>
+<script src="find.js?v=0.4.3&b=66"></script>
+<script src="raman.js?v=0.4.3&b=66"></script>
+<script src="xps.js?v=0.4.3&b=66"></script>
+<script src="eis.js?v=0.4.3&b=66"></script>
+<script src="drt.js?v=0.4.3&b=66"></script>
 <dialog id="upd" class="small">
   <div class="eh"><span>New version of CellPeek</span><button type="button" id="upd_x">✕</button></div>
   <div class="sb"><p id="upd_txt">A newer version of CellPeek is available.</p>
@@ -1062,7 +1062,7 @@ async function cyclePlots(m, s, el, K) {     // one plot for each cell, one colo
       axes: [AX('x', 34), AX('y', 72)],
       series: [{}].concat(ser)}, uPlot.join(arrs), pp);
     axisOverlay(u, m, xlab, K.ylab);
-    u.exp = {kind: 'line', name: K.name + '_' + c.bc, xlab, ylab: K.ylab, items: items.filter(i => i.data.length), bc: c.bc, file: c.file, tag: K.tag ? c.bc : ''};   // tag: written inside the box of the PNG, upper left
+    u.exp = {kind: 'line', name: K.name + '_' + c.bc, xlab, ylab: K.ylab, items: items.filter(i => i.data.length), bc: c.bc, file: c.file, color: c.color, tag: K.tag ? c.bc : ''};   // tag: written inside the box of the PNG, upper left
     $('.expbtn', box).onclick = () => openExport(u);
     plots.push(u);
   }
@@ -1214,6 +1214,10 @@ function openFig(T) {
 // the plots with one panel for each cell (charge–discharge curves, dQ/dV) cannot be stacked.
 function stackState() {
   const on = M.filter(m => ON[m.id]);
+  if (on.length === 1 && on[0].id === 'dqdv') {          // dQ/dV alone: the cells laid over each other in one box, one colour for each cell
+    const us = ((rendered.dqdv || {}).plots || []).filter(u => u.exp && u.exp.items.length);
+    return us.length < 2 ? {why: 'Combined PNG: dQ/dV of two or more cells'} : {over: us, got: us};
+  }
   if (on.some(m => m.per)) return {why: 'Combined PNG: not with Charge–discharge curves or dQ/dV'};
   if (on.length < 2) return {why: 'Combined PNG: turn on two or more plots'};
   if (new Set(on.map(m => m.x)).size > 1) return {why: 'Combined PNG: the plots must all be against cycle, or all against time'};
@@ -1222,7 +1226,7 @@ function stackState() {
   return {got};
 }
 function syncStack() { const s = stackState();
-  setWhy($('#stackpng'), !!s.got, s.got ? `One figure: the ${s.got.length} plots shown, stacked on a shared x axis` : '', (s.why || 'Add a cell first').replace(/^Combined PNG: /, 'Not available: '));
+  setWhy($('#stackpng'), !!s.got, s.over ? `One figure: dQ/dV of the ${s.over.length} cells in one box, one colour for each cell` : s.got ? `One figure: the ${s.got.length} plots shown, stacked on a shared x axis` : '', (s.why || 'Add a cell first').replace(/^Combined PNG: /, 'Not available: '));
   const n = xlsPlots().length; setWhy($('#xlsbtn'), n > 0, 'One Excel file: the data of the plots shown, one sheet for each plot', 'Add a cell first'); }
 // Export Excel: the data of every plot that is shown, as plotted (unit, normalization, ΔV mode, chosen cycles; unticked cells left out),
 // one sheet for each plot. Every column is headed with what it holds and its unit. The axis ranges (zoom) do not cut the data.
@@ -1264,6 +1268,10 @@ $('#xlsbtn').onclick = async () => {
   } catch (err) { if (err.name !== 'AbortError') status('Export failed: ' + err.message); }
 };
 $('#stackpng').onclick = () => { const s = stackState(); if (!s.got) return;
+  if (s.over) { const us = s.over, mm = (a, f) => Math[f](...us.map(u => u.scales[a][f])), R = a => { const lo = mm(a, 'min'), hi = mm(a, 'max'); return {lo, hi, st: niceStep(hi - lo || 1, a === 'x' ? 6 : 5)}; };
+    const items = us.map(u => ({key: u.exp.bc, label: u.exp.bc, color: u.exp.color, data: u.exp.items.flatMap(it => it.data)}));   // all the cycles of a cell: one legend entry, one colour
+    openFig({panels: [{e: {kind: 'line', ylab: us[0].exp.ylab, items}, Y: R('y')}], X: R('x'), xlab: us[0].exp.xlab, items, kind: 'line',
+      name: 'dQdV_' + us.slice(0, 4).map(u => u.exp.bc).join('-') + (us.length > 4 ? '-etc' : ''), title: 'dQ/dV of ' + us.length + ' cells'}); return; }
   const us = s.got.map(o => o.u), lo = Math.min(...us.map(u => u.scales.x.min)), hi = Math.max(...us.map(u => u.scales.x.max)), seen = new Set(), items = [];
   for (const u of us) for (const it of u.exp.items) if (!seen.has(it.key)) { seen.add(it.key); items.push(it); }     // each cell once in the legend
   openFig({panels: us.map(u => ({e: u.exp, Y: expRange(u, 'y')})), X: {lo, hi, st: niceStep(hi - lo || 1, 6)}, xlab: us[0].exp.xlab, items, kind: 'pts',
