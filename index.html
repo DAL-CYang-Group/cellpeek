@@ -396,15 +396,15 @@ window.putPic = async (canvas, name, copyBtn) => {
 </section>
 
 <script src="static/uPlot.iife.min.js"></script>
-<script src="config.js?v=0.4.3&b=66"></script>
-<script src="versions.js?v=0.4.3&b=66"></script>
-<script src="data.js?v=0.4.3&b=66"></script>
-<script src="auth.js?v=0.4.3&b=66"></script>
-<script src="find.js?v=0.4.3&b=66"></script>
-<script src="raman.js?v=0.4.3&b=66"></script>
-<script src="xps.js?v=0.4.3&b=66"></script>
-<script src="eis.js?v=0.4.3&b=66"></script>
-<script src="drt.js?v=0.4.3&b=66"></script>
+<script src="config.js?v=0.4.3&b=67"></script>
+<script src="versions.js?v=0.4.3&b=67"></script>
+<script src="data.js?v=0.4.3&b=67"></script>
+<script src="auth.js?v=0.4.3&b=67"></script>
+<script src="find.js?v=0.4.3&b=67"></script>
+<script src="raman.js?v=0.4.3&b=67"></script>
+<script src="xps.js?v=0.4.3&b=67"></script>
+<script src="eis.js?v=0.4.3&b=67"></script>
+<script src="drt.js?v=0.4.3&b=67"></script>
 <dialog id="upd" class="small">
   <div class="eh"><span>New version of CellPeek</span><button type="button" id="upd_x">✕</button></div>
   <div class="sb"><p id="upd_txt">A newer version of CellPeek is available.</p>
@@ -451,7 +451,7 @@ window.putPic = async (canvas, name, copyBtn) => {
       <button type="button" id="exppal" hidden title="Back to the colours of the plot; the colours you chose are forgotten" style="align-self:flex-start;font-size:12px;padding:2px 8px">Default colours</button>
       <label><input type="checkbox" id="expfill"> Filled markers</label>
       <label><input type="checkbox" id="explegon" checked> Show legend</label>
-      <label id="exppctrow"><input type="checkbox" id="exppct" checked> Retention (%) of the last cycle at the right</label>
+      <label id="exppctrow"><input type="checkbox" id="exppct" checked> Retention (%) at the last cycle or time shown, at the right</label>
     </div>
   </div>
   <div class="ef">File name <input type="text" id="expname"><select id="expdpi" title="Resolution of the picture (it is 8.5 cm wide, one journal column)"><option value="300">300 dpi</option><option value="600">600 dpi</option></select><span id="expsize"></span><button type="button" id="expcopy" title="Copy the picture, to paste it into PowerPoint, Word, an e-mail or a chat">Copy</button><button type="button" class="primary" id="expsave">Save as…</button></div>
@@ -913,7 +913,7 @@ const AX = (a, size) => ({label: ' ', labelSize: 22, gap: 4, font: AXFONT,
   }});
 const MIN_PLOT_W = 380;                       // below this the plot keeps its width and its card scrolls sideways
 function width(el) { el.classList.toggle('scrollx', el.clientWidth < MIN_PLOT_W); return Math.max(MIN_PLOT_W, el.clientWidth); }
-// normalized plots: % of the last cycle, written just right of the plot area
+// normalized plots: % at the last cycle (or time) inside the x range shown, written just right of the plot area
 function spreadLabels(labs, gap, lo, hi) { // keep labels apart vertically, inside [lo, hi]
   labs.forEach(l => l.y = Math.min(hi, Math.max(lo, l.y)));
   labs.sort((a, b) => a.y - b.y);
@@ -922,11 +922,12 @@ function spreadLabels(labs, gap, lo, hi) { // keep labels apart vertically, insi
   return labs;
 }
 const pctText = v => v.toFixed(1) + '%';
+// the last point inside the x range shown (typed limits or zoom): its retention is the one written; -1 if the cell has none there
+function lastIn(X, Y, lo, hi) { const e = (hi - lo) * 1e-9; for (let i = X.length - 1; i >= 0; i--) if (X[i] <= hi + e && X[i] >= lo - e && Y[i] != null && isFinite(Y[i])) return i; return -1; }
 function endPctHook(u, ser) {
   const ctx = u.ctx, pr = uPlot.pxRatio || 1, b = u.bbox, labs = [];
   ser.forEach((o, i) => {
-    const X = o.r[0], Y = o.r[1], n = X.length - 1; if (n < 0) return;
-    if (X[n] < u.scales.x.min || X[n] > u.scales.x.max) return; // last cycle zoomed out of view
+    const X = o.r[0], Y = o.r[1], n = lastIn(X, Y, u.scales.x.min, u.scales.x.max); if (n < 0) return;
     labs.push({y: u.valToPos(Y[n], 'y', true), t: pctText(Y[n]), c: o.c.color});
   });
   spreadLabels(labs, 13 * pr, b.top, b.top + b.height);
@@ -1124,7 +1125,7 @@ function drawFig(cv, T, st, scale) {
   const P = T.panels.map(p => { const Y = p.Y, e = p.e, items = withSt(e.items), yt = [], ends = [];
     for (let v = Math.ceil(Y.lo / Y.st - 1e-9) * Y.st; v <= Y.hi + Y.st * 1e-6; v += Y.st) yt.push(v);
     const yfmt = v => (+v.toFixed(dec(Y.st))).toFixed(dec(Y.st)).replace(/^-0(\.0+)?$/, '0$1').replace(/^-/, '−');
-    if (e.endPct && st.pct) for (const it of items) { const d = it.data[0]; if (!d || !d[0].length) continue; const k = d[0].length - 1; ends.push({v: d[1][k], t: pctText(d[1][k]), c: it.color}); }
+    if (e.endPct && st.pct) for (const it of items) { const d = it.data[0]; if (!d || !d[0].length) continue; const k = lastIn(d[0], d[1], X.lo, X.hi); if (k < 0) continue; ends.push({v: d[1][k], t: pctText(d[1][k]), c: it.color}); }
     return {e, Y, items, yt, yfmt, ends, tickW: Math.max(0, ...yt.map(v => g.measureText(yfmt(v)).width))}; });
   const leg = withSt(T.items), tickW = Math.max(...P.map(p => p.tickW)), padL = 6 + 20 + 8 + tickW + 6;   // title, gap, labels, gap
   const legW = st.legend ? 30 + Math.max(40, ...leg.map(i => g.measureText(i.label).width)) + 14 : 18;
