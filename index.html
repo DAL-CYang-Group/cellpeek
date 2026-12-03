@@ -397,15 +397,15 @@ window.putPic = async (canvas, name, copyBtn) => {
 </section>
 
 <script src="static/uPlot.iife.min.js"></script>
-<script src="config.js?v=0.4.3&b=68"></script>
-<script src="versions.js?v=0.4.3&b=68"></script>
-<script src="data.js?v=0.4.3&b=68"></script>
-<script src="auth.js?v=0.4.3&b=68"></script>
-<script src="find.js?v=0.4.3&b=68"></script>
-<script src="raman.js?v=0.4.3&b=68"></script>
-<script src="xps.js?v=0.4.3&b=68"></script>
-<script src="eis.js?v=0.4.3&b=68"></script>
-<script src="drt.js?v=0.4.3&b=68"></script>
+<script src="config.js?v=0.4.3&b=69"></script>
+<script src="versions.js?v=0.4.3&b=69"></script>
+<script src="data.js?v=0.4.3&b=69"></script>
+<script src="auth.js?v=0.4.3&b=69"></script>
+<script src="find.js?v=0.4.3&b=69"></script>
+<script src="raman.js?v=0.4.3&b=69"></script>
+<script src="xps.js?v=0.4.3&b=69"></script>
+<script src="eis.js?v=0.4.3&b=69"></script>
+<script src="drt.js?v=0.4.3&b=69"></script>
 <dialog id="upd" class="small">
   <div class="eh"><span>New version of CellPeek</span><button type="button" id="upd_x">✕</button></div>
   <div class="sb"><p id="upd_txt">A newer version of CellPeek is available.</p>
@@ -526,7 +526,8 @@ const OPT_HTML = {
              <option value="5_3">Light: 5 mV grid + 3-pt</option>
              <option value="2.5_5" selected>Default: 2.5 mV grid + 5-pt</option>
              <option value="5_5">Heavy: 5 mV grid + 5-pt</option>
-             <option value="10_3">Very heavy: 10 mV grid + 3-pt</option></select>`,
+             <option value="10_3">Very heavy: 10 mV grid + 3-pt</option></select>
+           <label title="Leave out the discharge curves (the lower half)"><input type="checkbox" data-k="chgonly"> Charge only</label>`,
 };
 const DEFAULT_ON = {qcyc:true, dvcyc:true};
 const ON = {...DEFAULT_ON};
@@ -1032,8 +1033,9 @@ function thinCurves(arrs, maxPts) {
 const massOf = c => { for (const e of c.data.cycles) if (e.qd > 0 && e.qd_mAh > 0) return e.qd_mAh / e.qd; return null; };   // g, from mAh and mAh/g of one cycle
 // what the two per-cell modules draw: curves(c, e) -> [[label, [X, Y]], ...] for one cycle e = {chg: [Q, V], dis: [Q, V]}
 const dqdvKind = s => ({name: 'dQdV', tag: true, xlab:() => 'Voltage (V)', ylab: 'dQ/dV (mAh g⁻¹ V⁻¹)', few: 'Too few points for dQ/dV',
-  note: 'Charge up, discharge down; cycles from dark to light (drag to zoom, double-click to reset)',
-  curves: (c, e) => [['chg', 1], ['dis', -1]].map(([st, sg]) => [st, e[st] && dqdv(e[st][0], e[st][1], s.smooth, sg)])});
+  gap: !!s.chgonly,          // charge only: the y axis does not start at 0, a small gap is left under and over the curves
+  note: (s.chgonly ? 'Charge only' : 'Charge up, discharge down') + '; cycles from dark to light (drag to zoom, double-click to reset)',
+  curves: (c, e) => [['chg', 1], ['dis', -1]].slice(0, s.chgonly ? 1 : 2).map(([st, sg]) => [st, e[st] && dqdv(e[st][0], e[st][1], s.smooth, sg)])});
 const vqKind = s => { const f = c => s.unit === 'mAh' ? massOf(c) : 1;
   return {name: 'VQ', xlab: c => f(c) && s.unit === 'mAh' ? 'Capacity (mAh)' : 'Capacity (mAh/g)', ylab: 'Voltage (V)', few: 'No voltage curve for these cycles', thin: 6000,
     note: 'Charge and discharge both start at 0; cycles from dark to light (drag to zoom, double-click to reset)',
@@ -1059,7 +1061,9 @@ async function cyclePlots(m, s, el, K) {     // one plot for each cell, one colo
       if (miss.length) $('.cyc-legend', box).insertAdjacentHTML('beforeend', `<span style="color:#b00">no data: ${miss.length > 12 ? miss.slice(0, 12).join(', ') + ' …' : miss.join(', ')}</span>`); }
     if (!arrs.length) { $('.pp', box).innerHTML = `<div class="note">${K.few}</div>`; continue; }
     const pp = $('.pp', box), xlab = K.xlab(c);
-    const u = new uPlot({width: width(pp), height: 300, legend: {show: false}, scales: scalesFor(s),
+    const sc = scalesFor(s);
+    if (K.gap && !sc.y.range) sc.y = {auto: true, range: (u, mn, mx) => { if (mn == null || mx == null) return [0, 1]; const pad = 0.06 * ((mx - mn) || Math.abs(mx) || 1); return [mn - pad, mx + pad]; }};
+    const u = new uPlot({width: width(pp), height: 300, legend: {show: false}, scales: sc,
       cursor: {x: false, y: false, points: {show: false}, drag: {x: true, y: true, uni: 40}},
       axes: [AX('x', 34), AX('y', 72)],
       series: [{}].concat(ser)}, uPlot.join(arrs), pp);
@@ -1253,7 +1257,7 @@ function xlsBook() {
       if (m.per) { name += ' ' + e.bc; what += `, cell ${e.bc} (${e.file})`; }
     }
     const set = m.y === 'n' ? `normalized to cycle ${s.ref}` : m.y === 'dv' && s.dvmode !== 'abs' ? `${s.dvmode === 'diff' ? 'ΔV − ΔV of' : 'ΔV / ΔV of'} cycle ${s.dvref}`
-              : m.id === 'dqdv' ? 'smoothing: ' + (s.smooth === 'raw' ? 'none' : s.smooth.replace('_', ' mV grid, ') + '-point average') : '';
+              : m.id === 'dqdv' ? 'smoothing: ' + (s.smooth === 'raw' ? 'none' : s.smooth.replace('_', ' mV grid, ') + '-point average') + (s.chgonly ? ', charge only' : '') : '';
     sheets.push({name: name.slice(0, 31), rows, widths: rows[1].map(() => 18)}); list.push([name.slice(0, 31), what, e.xlab, e.ylab, set]);
   }
   const info = [['CellPeek ' + (window.NQP_CONFIG || {}).APP_VERSION, 'exported ' + new Date().toLocaleString('en-CA', {hour12: false})], [],
