@@ -390,6 +390,18 @@ function hookCard(c, s) {
   const save = () => putPic(pic(), 'eis_' + s.name + '_' + viewName() + '.png', null), copy = () => putPic(pic(), '', k);
   const b = $('[data-png]', c); if (b) b.onclick = save;
   const k = $('[data-copy]', c); if (k) k.onclick = copy; }
+// One spectrum can be picked, from its row in the table or from its plot: both are then marked, and the other one is scrolled into view.
+let PICK = null;
+function markPick() {
+  for (const el of document.querySelectorAll('#e_plots .mod.sel, #e_tab tr.sel')) el.classList.remove('sel');
+  if (!PICK) return;
+  const c = $('#card_' + PICK), tr = $(`#e_tab tr[data-id="${PICK}"]`); if (c) c.classList.add('sel'); if (tr) tr.classList.add('sel');
+}
+function pick(id, from) {
+  PICK = id; markPick();
+  const el = from === 'row' ? $('#card_' + id) : $(`#e_tab tr[data-id="${id}"]`);
+  if (el) el.scrollIntoView({behavior: 'smooth', block: from === 'row' ? 'center' : 'nearest'});
+}
 function renderTable() {
   const k = scale(), u = unit();
   const rows = S.spectra.map(q => { const t = good(q), poor = t && t.err > POOR;
@@ -402,7 +414,8 @@ function renderTable() {
       <th style="text-align:right" title="Root-mean-square relative deviation between fit and data, over the points with −Z″ ≥ 0 (the inductive high-frequency points are fitted but not counted here)">error<br>(%)</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
     : '<div class="gmuted" style="padding:8px 2px">No spectra yet.</div>';
   $('#e_tab').querySelectorAll('tr[data-id]').forEach(tr => { const q = S.spectra.find(z => z.id === tr.dataset.id);
-    tr.onclick = e => { if (e.target.classList.contains('x')) { S.spectra = S.spectra.filter(z => z !== q); render(); } else { const c = $('#card_' + q.id); if (c) c.scrollIntoView({behavior: 'smooth', block: 'center'}); } }; });
+    tr.onclick = e => { if (e.target.classList.contains('x')) { S.spectra = S.spectra.filter(z => z !== q); render(); } else pick(q.id, 'row'); }; });
+  markPick();
   const done = S.spectra.filter(good), poor = done.filter(q => q.fit.err > POOR), failed = S.spectra.filter(q => q.fit && q.fit.failed);
   $('#e_sum').textContent = S.spectra.length ? `${S.mode} semicircles · ${S.skipL ? 'inductive points left out · ' : ''}${done.length} / ${S.spectra.length} fitted` : '';
   const w = $('#e_warn'), n = poor.length + failed.length, all = S.spectra.every(q => q.fit);
@@ -419,7 +432,7 @@ function render() {
   const box = $('#e_plots');
   box.innerHTML = S.spectra.length ? S.spectra.map(s => `<div class="mod" id="card_${s.id}"><div class="bar">${headHtml(s)}</div><div class="plot"><canvas id="cv_${s.id}"></canvas></div></div>`).join('')
     : '<div class="mod"><div class="note" style="padding:14px 4px">Drop the impedance files of one cell (frequency, Z′, Z″) on the box above. They are listed here one below the other and fitted as soon as they are loaded, all with the same model.</div></div>';
-  for (const s of S.spectra) hookCard($('#card_' + s.id), s);
+  for (const s of S.spectra) { const c = $('#card_' + s.id); hookCard(c, s); c.onclick = e => { if (!e.target.closest('button, a')) pick(s.id, 'card'); }; }
   renderTable(); drawAll();
 }
 // ---------------- export: one .xlsx, written here without a library ----------------

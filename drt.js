@@ -284,6 +284,18 @@ function head(s, r) {
   return `<span class="t" title="${esc(s.name)}"><bdi>${esc(s.name)}</bdi></span><span class="opts">${!s.drt ? 'computing…' : s.drt.failed ? '<b style="color:#b00">no DRT</b>'
     : `R_contact <b>${fmt(r.R_contact)}</b> · R_ct <b>${fmt(r.R_ct)}</b> Ω · ${s.pk.seg.length} peaks` + (r.off ? ' · <b style="color:#b00">check the range</b>' : r.adjusted ? ' · <span style="color:#d97706">range moved to match the set</span>' : '')}</span>`;
 }
+// One spectrum can be picked, from its row in the table or from its plot: both are then marked, and the other one is scrolled into view.
+let PICK = null;
+function markPick() {
+  for (const el of document.querySelectorAll('#d_plots .mod.sel, #d_tab tr.sel')) el.classList.remove('sel');
+  if (!PICK) return;
+  const c = $('#dcard_' + PICK), tr = $(`#d_tab tr[data-id="${PICK}"]`); if (c) c.classList.add('sel'); if (tr) tr.classList.add('sel');
+}
+function pick(id, from) {
+  PICK = id; markPick();
+  const el = from === 'row' ? $('#dcard_' + id) : $(`#d_tab tr[data-id="${id}"]`);
+  if (el) el.scrollIntoView({behavior: 'smooth', block: from === 'row' ? 'center' : 'nearest'});
+}
 function renderTable() {
   const R = results();
   const rows = S.spectra.map(s => { const r = R.get(s.id), e = s.ecm && !s.ecm.failed && s.ecm.mode === S.ecmMode && !!s.ecm.skip === !!S.ecmSkipL ? s.ecm : null, dv = r && e ? 100 * (r.R_ct - e.R_ct) / e.R_ct : null;
@@ -298,7 +310,8 @@ function renderTable() {
       <th title="Whether the start and the end of the range sit where they do for the rest of the set">range</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
     : '<div class="gmuted" style="padding:8px 2px">No spectra yet.</div>';
   $('#d_tab').querySelectorAll('tr[data-id]').forEach(tr => { const q = S.spectra.find(z => z.id === tr.dataset.id);
-    tr.onclick = e => { if (e.target.classList.contains('x')) { S.spectra = S.spectra.filter(z => z !== q); render(); } else { const c = $('#dcard_' + q.id); if (c) c.scrollIntoView({behavior: 'smooth', block: 'center'}); } }; });
+    tr.onclick = e => { if (e.target.classList.contains('x')) { S.spectra = S.spectra.filter(z => z !== q); render(); } else pick(q.id, 'row'); }; });
+  markPick();
   $('#d_sum').textContent = S.spectra.length ? `λ ${S.lam} · ${S.rule.nL} peak${S.rule.nL === 1 ? '' : 's'} out on the left, ${S.rule.nR} on the right` + (S.touched ? '' : ' (default)') : '';
   const off = [...R.values()].filter(r => r.off).length, w = $('#d_warn');
   if (off) { w.hidden = false; w.innerHTML = `<b>${off} of ${S.spectra.length} spectra: the range starts or ends more than ${RANGE_TOL} decade away from the rest of the set</b> (marked red). Their peaks split or merge differently — look at those plots, or try another λ.`; } else w.hidden = true;
@@ -309,7 +322,7 @@ function render() {
   const sec = $('section[data-pane=drt]'); if (!sec || sec.hidden) return;
   $('#d_plots').innerHTML = S.spectra.length ? S.spectra.map(s => `<div class="mod" id="dcard_${s.id}"><div class="bar"></div><div class="plot"><canvas id="dcv_${s.id}" style="touch-action:none"></canvas></div></div>`).join('')
     : '<div class="mod"><div class="note" style="padding:14px 4px">Drop the impedance files of one cell (frequency, Z′, Z″) on the box above, or take the spectra already loaded in the EIS ECM tab. Each spectrum gets its γ(τ) plot here, one below the other.</div></div>';
-  for (const s of S.spectra) hook($('#dcv_' + s.id), s);
+  for (const s of S.spectra) { hook($('#dcv_' + s.id), s); $('#dcard_' + s.id).onclick = e => { if (!e.target.closest('button, a')) pick(s.id, 'card'); }; }
   renderTable(); drawAll();
 }
 function exportCsv() {

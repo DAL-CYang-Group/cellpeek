@@ -221,6 +221,7 @@
   .egrid .mod .bar .t { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:80px; flex:0 1 auto; max-width:100%; direction:rtl; text-align:left; }   /* a long name is cut at its start: the end (step, cycle) stays visible */
   .egrid .mod .bar { flex-wrap:wrap; row-gap:2px; } .egrid .mod .bar .opts { white-space:nowrap; flex-wrap:nowrap; font-size:13px; } .egrid .mod canvas { display:block; }
   .egrid #e_tab, .egrid #d_tab { overflow-x:auto; }
+  .egrid :is(#e_plots, #d_plots) .mod.sel { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent); } .egrid :is(#e_tab, #d_tab) tr.sel td { background:#e3edfd; }   /* the spectrum picked in the table or in the plots */
   #e_cite a { color:inherit; }
   .egrid #e_tab table.pk th, .egrid #d_tab table.pk th { padding:4px 5px 5px; vertical-align:bottom; line-height:1.3; }
   .egrid #e_tab table.pk td, .egrid #d_tab table.pk td { padding:4px 5px; font-variant-numeric:tabular-nums; }
@@ -396,15 +397,15 @@ window.putPic = async (canvas, name, copyBtn) => {
 </section>
 
 <script src="static/uPlot.iife.min.js"></script>
-<script src="config.js?v=0.4.3&b=67"></script>
-<script src="versions.js?v=0.4.3&b=67"></script>
-<script src="data.js?v=0.4.3&b=67"></script>
-<script src="auth.js?v=0.4.3&b=67"></script>
-<script src="find.js?v=0.4.3&b=67"></script>
-<script src="raman.js?v=0.4.3&b=67"></script>
-<script src="xps.js?v=0.4.3&b=67"></script>
-<script src="eis.js?v=0.4.3&b=67"></script>
-<script src="drt.js?v=0.4.3&b=67"></script>
+<script src="config.js?v=0.4.3&b=68"></script>
+<script src="versions.js?v=0.4.3&b=68"></script>
+<script src="data.js?v=0.4.3&b=68"></script>
+<script src="auth.js?v=0.4.3&b=68"></script>
+<script src="find.js?v=0.4.3&b=68"></script>
+<script src="raman.js?v=0.4.3&b=68"></script>
+<script src="xps.js?v=0.4.3&b=68"></script>
+<script src="eis.js?v=0.4.3&b=68"></script>
+<script src="drt.js?v=0.4.3&b=68"></script>
 <dialog id="upd" class="small">
   <div class="eh"><span>New version of CellPeek</span><button type="button" id="upd_x">✕</button></div>
   <div class="sb"><p id="upd_txt">A newer version of CellPeek is available.</p>
