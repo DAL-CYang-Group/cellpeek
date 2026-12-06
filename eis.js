@@ -44,7 +44,7 @@ function parseEIS(text, name) {
 
 // ---------------- model ----------------
 const sig = u => 1 / (1 + Math.exp(-u)), logit = v => Math.log(v / (1 - v));
-const A_LO = 0.5, A_HI = 1, P_LO = 0.3, P_HI = 0.9;
+const A_LO = 0.5, A_HI = 1, P_LO = 0.3, P_HI = 0.9, RL_GAP = 1, RL_RIDGE = 0.02, RLV = 2;      // R‖L: see fitCfg. RLV: version of the R‖L rules (stored fits of an older one are redone)
 // cfg = {n: 2|3, tail: bool, L: bool, RL: bool};  q = transformed parameter vector
 function unpack(q, cfg) {
   let i = 0; const o = {R0: Math.exp(q[i++]), L: cfg.L ? Math.exp(q[i++]) : 0, Rl: cfg.RL ? Math.exp(q[i++]) : 0, tl: cfg.RL ? Math.exp(q[i++]) : 0, arcs: [], W: 0, p: 0.5};
@@ -130,11 +130,19 @@ function starts(d, sh, cfg) {
 function fitCfg(d, sh, cfg) {
   const n = d.f.length, mod = d.f.map((_, i) => Math.hypot(d.zr[i], d.zi[i]) || 1);
   const tLo = Math.log(0.05 / (TWO_PI * d.f[0])), tHi = Math.log((cfg.tail ? 1 : 8) / (TWO_PI * d.f[n - 1]));   // time constants stay inside the measured window
+  const aLo = Math.log(1 / (TWO_PI * d.f[0])), zref = Math.min(...d.zr.map(Math.abs)) || 1;
   const lHi = Math.log(3 / (TWO_PI * d.f[Math.max(1, sh.iInd)]));               // R‖L: its corner stays at the inductive end, it cannot stand in for a semicircle
   const res = q => { const o = unpack(q, cfg), r = new Array(2 * n);
     for (let i = 0; i < n; i++) { const z = zModel(o, d.f[i]); r[2 * i] = (z[0] - d.zr[i]) / mod[i]; r[2 * i + 1] = (z[1] - d.zi[i]) / mod[i]; }
     for (const a of o.arcs) { const lt = Math.log(a.tau); r.push(lt < tLo ? 3 * (tLo - lt) : lt > tHi ? 3 * (lt - tHi) : 0); }
-    if (cfg.RL) { const lt = Math.log(o.tl); r.push(lt < tLo ? 3 * (tLo - lt) : lt > lHi ? 3 * (lt - lHi) : 0); }
+    if (cfg.RL) {
+      // R‖L and a semicircle with the same time constant and resistance add up to a plain resistor, so together they could move R_HFI by
+      // any amount without changing the curve. Three rules keep the answer tied to the data: the corner of R‖L stays above every semicircle
+      // (a factor RL_GAP in frequency), the top of every semicircle stays inside the measured range, and of the fits that follow the data
+      // equally well the one with the smallest R_L is taken.
+      const lt = Math.log(o.tl), lmin = Math.min(...o.arcs.map(a => Math.log(a.tau))), gap = lmin - lt - Math.log(RL_GAP);
+      r.push(lt < tLo ? 3 * (tLo - lt) : lt > lHi ? 3 * (lt - lHi) : 0, gap < 0 ? -3 * gap : 0, lmin < aLo ? 3 * (aLo - lmin) : 0, RL_RIDGE * o.Rl / zref);
+    }
     return r; };
   let best = null;
   for (const q0 of starts(d, sh, cfg)) { const r = lm(res, q0, 40); if (isFinite(r.cost) && (!best || r.cost < best.cost)) best = r; }
@@ -174,7 +182,7 @@ function fitSpectrum(d0, opt = {}) {
   // changes with frequency, which an ideal inductor cannot follow; their misfit says nothing about the semicircles. errAll = all points.
   let ss = 0, nb = 0; for (let i = sh.iInd; i < d.f.length; i++) { const z = zModel(fit.o, d.f[i]), m2 = d.zr[i] * d.zr[i] + d.zi[i] * d.zi[i] || 1; ss += ((z[0] - d.zr[i]) ** 2 + (z[1] - d.zi[i]) ** 2) / m2; nb++; }
   const errBody = nb ? 100 * Math.sqrt(ss / nb) : fit.err;
-  return {v: FITV, n: A.length, tail, tailAuto: sh.tail, L, RL, R_L: RL ? fit.o.Rl : 0, nSkip, R_HFI: fit.o.R0, R_contact: A[0].R, R_ct: Rct, R_tot: A[0].R + Rct, err: errBody, errAll: fit.err, model: fit.o, note};
+  return {v: FITV, n: A.length, tail, tailAuto: sh.tail, L, RL, rlv: RL ? RLV : 0, R_L: RL ? fit.o.Rl : 0, nSkip, R_HFI: fit.o.R0, R_contact: A[0].R, R_ct: Rct, R_tot: A[0].R + Rct, err: errBody, errAll: fit.err, model: fit.o, note};
 }
 
 const API = {parseEIS, fitSpectrum, zModel, zarc, shape, FITV};
@@ -514,7 +522,7 @@ async function restore() {
   try { const r = NQP.idb && await NQP.idb.get('eis');
     if (r && Array.isArray(r.spectra)) { Object.assign(S, {spectra: r.spectra, mode: r.fv !== FITV ? 3 : r.mode === 2 ? 2 : 3, area: r.area || '', sym: !!r.sym, ind: /^(skip|fit|rl)$/.test(r.ind) ? r.ind : r.dv === 2 && !r.skipL ? 'fit' : 'skip', view: r.view === 'bode' ? 'bode' : 'nyq'});     // dv 2: saved after leaving out the inductive points became the default
       seq = Math.max(r.seq || 0, r.spectra.length, ...r.spectra.map(q => +String(q.id).slice(1) || 0));      // new spectra never get the id of a restored one. Sets saved with an older fitting method start again with the default model
-      for (const q of S.spectra) if (q.fit && (q.fit.v !== FITV || (r.dv !== 2 && !r.skipL))) q.fit = null;        // fitted with an older method: fit again
+      for (const q of S.spectra) if (q.fit && (q.fit.v !== FITV || (r.dv !== 2 && !r.skipL) || (q.fit.RL && q.fit.rlv !== RLV))) q.fit = null;        // fitted with an older method: fit again
       if ($('#e_area')) { $('#e_area').value = S.area; $('#e_sym').checked = S.sym; $('#e_ind').value = S.ind; } } } catch {}
   ready = true;
 }
