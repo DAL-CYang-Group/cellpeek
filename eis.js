@@ -1,6 +1,5 @@
 // CellPeek — EIS ECM tab: batch equivalent-circuit fitting of impedance spectra.
-// Model (series):  [L] [+ R‖L] + R_HFI + ZARC_1 (contact) + ZARC_2 [+ ZARC_3] [+ diffusion tail]
-//   R‖L    = R_L jωτ_L / (1 + jωτ_L)     a resistor parallel to an inductor (τ_L = L / R_L): leads, windings, current collectors. Optional.
+// Model (series):  [L] + R_HFI + ZARC_1 (contact) + ZARC_2 [+ ZARC_3] [+ diffusion tail]
 //   ZARC_k = R_k / (1 + (jωτ_k)^α_k)      a depressed semicircle (R parallel to a constant-phase element), diameter R_k
 //   tail   = W (jω)^(-p)                  p = 0.5 is a Warburg line (45°); p is fitted between 0.3 and 0.9
 // Output:  R_HFI = series resistance (high-frequency intercept with the real axis)
@@ -44,16 +43,16 @@ function parseEIS(text, name) {
 
 // ---------------- model ----------------
 const sig = u => 1 / (1 + Math.exp(-u)), logit = v => Math.log(v / (1 - v));
-const A_LO = 0.5, A_HI = 1, P_LO = 0.3, P_HI = 0.9, RL_GAP = 1, RL_RIDGE = 0.02, RLV = 2;      // R‖L: see fitCfg. RLV: version of the R‖L rules (stored fits of an older one are redone)
-// cfg = {n: 2|3, tail: bool, L: bool, RL: bool};  q = transformed parameter vector
+const A_LO = 0.5, A_HI = 1, P_LO = 0.3, P_HI = 0.9;
+// cfg = {n: 2|3, tail: bool, L: bool};  q = transformed parameter vector
 function unpack(q, cfg) {
-  let i = 0; const o = {R0: Math.exp(q[i++]), L: cfg.L ? Math.exp(q[i++]) : 0, Rl: cfg.RL ? Math.exp(q[i++]) : 0, tl: cfg.RL ? Math.exp(q[i++]) : 0, arcs: [], W: 0, p: 0.5};
+  let i = 0; const o = {R0: Math.exp(q[i++]), L: cfg.L ? Math.exp(q[i++]) : 0, arcs: [], W: 0, p: 0.5};
   for (let k = 0; k < cfg.n; k++) o.arcs.push({R: Math.exp(q[i++]), tau: Math.exp(q[i++]), a: A_LO + (A_HI - A_LO) * sig(q[i++])});
   if (cfg.tail) { o.W = Math.exp(q[i++]); o.p = P_LO + (P_HI - P_LO) * sig(q[i++]); }
   return o;
 }
 function pack(o, cfg) {
-  const q = [Math.log(o.R0)]; if (cfg.L) q.push(Math.log(o.L)); if (cfg.RL) q.push(Math.log(o.Rl), Math.log(o.tl));
+  const q = [Math.log(o.R0)]; if (cfg.L) q.push(Math.log(o.L));
   for (const a of o.arcs) q.push(Math.log(a.R), Math.log(a.tau), logit((Math.min(A_HI - 1e-3, Math.max(A_LO + 1e-3, a.a)) - A_LO) / (A_HI - A_LO)));
   if (cfg.tail) q.push(Math.log(o.W), logit((o.p - P_LO) / (P_HI - P_LO)));
   return q;
@@ -61,7 +60,6 @@ function pack(o, cfg) {
 function zarc(R, tau, a, w) { const m = Math.pow(w * tau, a), c = 1 + m * Math.cos(a * Math.PI / 2), s = m * Math.sin(a * Math.PI / 2), d = c * c + s * s; return [R * c / d, -R * s / d]; }
 function zModel(o, f) {                          // -> [re, im]
   const w = TWO_PI * f; let re = o.R0, im = w * o.L;
-  if (o.Rl) { const x = w * o.tl, d = 1 + x * x; re += o.Rl * x * x / d; im += o.Rl * x / d; }       // R‖L: 0 at low frequency, R_L at high frequency
   for (const a of o.arcs) { const z = zarc(a.R, a.tau, a.a, w); re += z[0]; im += z[1]; }
   if (o.W) { const m = o.W * Math.pow(w, -o.p); re += m * Math.cos(o.p * Math.PI / 2); im -= m * Math.sin(o.p * Math.PI / 2); }
   return [re, im];
@@ -119,10 +117,8 @@ function starts(d, sh, cfg) {
     for (let k = 1; k < N; k++) if (s[k] <= s[k - 1] * 2) s[k] = s[k - 1] * 6; if (p.length === 1) { s[N - 1] = p[0]; for (let k = N - 2; k >= 0; k--) s[k] = s[k + 1] / 12; } tauSets.push(s); }
   const splits = N === 2 ? [[.15, .85], [.4, .6], [.7, .3]] : [[.1, .3, .6], [.2, .4, .4], [.1, .6, .3], [.34, .33, .33]];
   const wl = TWO_PI * d.f[n - 1], W0 = Math.max(sh.y[n - 1] - sh.y[sh.iMin], 0.05 * sh.ymax) * Math.sqrt(wl) / Math.SQRT1_2, L0 = sh.inductive ? Math.max(-sh.y[0], 1e-12) / (TWO_PI * d.f[0]) : 0;
-  // R‖L: starts from the rise of Z′ over the inductive points, with its corner in the middle of them; the inductor keeps half of the inductance
-  const Rl0 = Math.max(d.zr[0] - zmin, 0.02 * Rtot), tl0 = 1 / (TWO_PI * d.f[Math.max(0, i0 >> 1)]);
   const out = [];
-  for (const ts of tauSets) for (const sp of splits) out.push(pack({R0: R0s[out.length % 2] * (cfg.RL && out.length % 4 > 1 ? 0.8 : 1), L: (L0 || 1e-9) * (cfg.RL ? 0.5 : 1), Rl: Rl0, tl: tl0, arcs: ts.map((t, k) => ({R: Rtot * sp[k], tau: t, a: 0.85})), W: W0, p: 0.5}, cfg));
+  for (const ts of tauSets) for (const sp of splits) out.push(pack({R0: R0s[out.length % 2], L: L0 || 1e-9, arcs: ts.map((t, k) => ({R: Rtot * sp[k], tau: t, a: 0.85})), W: W0, p: 0.5}, cfg));
   return out;
 }
 
@@ -130,19 +126,9 @@ function starts(d, sh, cfg) {
 function fitCfg(d, sh, cfg) {
   const n = d.f.length, mod = d.f.map((_, i) => Math.hypot(d.zr[i], d.zi[i]) || 1);
   const tLo = Math.log(0.05 / (TWO_PI * d.f[0])), tHi = Math.log((cfg.tail ? 1 : 8) / (TWO_PI * d.f[n - 1]));   // time constants stay inside the measured window
-  const aLo = Math.log(1 / (TWO_PI * d.f[0])), zref = Math.min(...d.zr.map(Math.abs)) || 1;
-  const lHi = Math.log(3 / (TWO_PI * d.f[Math.max(1, sh.iInd)]));               // R‖L: its corner stays at the inductive end, it cannot stand in for a semicircle
   const res = q => { const o = unpack(q, cfg), r = new Array(2 * n);
     for (let i = 0; i < n; i++) { const z = zModel(o, d.f[i]); r[2 * i] = (z[0] - d.zr[i]) / mod[i]; r[2 * i + 1] = (z[1] - d.zi[i]) / mod[i]; }
     for (const a of o.arcs) { const lt = Math.log(a.tau); r.push(lt < tLo ? 3 * (tLo - lt) : lt > tHi ? 3 * (lt - tHi) : 0); }
-    if (cfg.RL) {
-      // R‖L and a semicircle with the same time constant and resistance add up to a plain resistor, so together they could move R_HFI by
-      // any amount without changing the curve. Three rules keep the answer tied to the data: the corner of R‖L stays above every semicircle
-      // (a factor RL_GAP in frequency), the top of every semicircle stays inside the measured range, and of the fits that follow the data
-      // equally well the one with the smallest R_L is taken.
-      const lt = Math.log(o.tl), lmin = Math.min(...o.arcs.map(a => Math.log(a.tau))), gap = lmin - lt - Math.log(RL_GAP);
-      r.push(lt < tLo ? 3 * (tLo - lt) : lt > lHi ? 3 * (lt - lHi) : 0, gap < 0 ? -3 * gap : 0, lmin < aLo ? 3 * (aLo - lmin) : 0, RL_RIDGE * o.Rl / zref);
-    }
     return r; };
   let best = null;
   for (const q0 of starts(d, sh, cfg)) { const r = lm(res, q0, 40); if (isFinite(r.cost) && (!best || r.cost < best.cost)) best = r; }
@@ -154,19 +140,16 @@ function fitCfg(d, sh, cfg) {
   return {cfg, o, cost: ss, err: 100 * Math.sqrt(ss / n), bic: N2 * Math.log(ss / N2 + 1e-300) + k * Math.log(N2)};
 }
 // opt = {n: 'auto'|2|3, tail: 'auto'|'on'|'off'}
-// Inductive points at the high-frequency end (−Z″ < 0: cables, cell hardware), three ways, chosen with opt.inductive:
+// Inductive points at the high-frequency end (−Z″ < 0: cables, cell hardware), two ways, chosen with opt.inductive:
 //   'fit'  (default) — all measured points are used and an inductor is in the model
 //   'skip'           — these points are left out of the fit and the model has no inductor (nSkip = number of points left out).
-//                      Smaller fit error, because there Z′ changes with frequency too, which an ideal inductor cannot follow; R_HFI and R_contact change with it:
-//                      the curve crosses the Z′ axis inside the first semicircle, so R_HFI comes out larger and R_contact smaller.
-//   'rl'             — all points, with an inductor and a resistor parallel to an inductor (R‖L). The R‖L follows the change of Z′ there.
-//                      R_HFI is then the series resistance without R_L (C. Plank, M.A. Danzer, J. Electrochem. Soc. (2026), doi:10.1149/1945-7111/aec994).
+//                      Smaller fit error, because there Z′ changes with frequency too, which an ideal inductor cannot follow; R_HFI and R_contact change with it.
 const FITV = 3;                                  // version of the fitting method (stored fits of an older version are redone)
 function fitSpectrum(d0, opt = {}) {
   const k0 = opt.inductive === 'skip' ? shape(d0).iInd : 0, nSkip = k0 > 0 && d0.f.length - k0 >= 10 ? k0 : 0;
   const d = nSkip ? {f: d0.f.slice(nSkip), zr: d0.zr.slice(nSkip), zi: d0.zi.slice(nSkip)} : d0;
-  const sh = shape(d), tail = opt.tail === 'on' ? true : opt.tail === 'off' ? false : sh.tail, L = nSkip ? false : sh.inductive, RL = L && opt.inductive === 'rl';
-  const run = n => fitCfg(d, sh, {n, tail, L, RL});
+  const sh = shape(d), tail = opt.tail === 'on' ? true : opt.tail === 'off' ? false : sh.tail, L = nSkip ? false : sh.inductive;
+  const run = n => fitCfg(d, sh, {n, tail, L});
   let fit, note = '';
   if (opt.n === 2 || opt.n === 3) fit = run(opt.n);
   else {                                         // auto: three semicircles only when the data clearly ask for a third one
@@ -177,12 +160,12 @@ function fitSpectrum(d0, opt = {}) {
   }
   if (!fit) return null;
   const A = fit.o.arcs, Rct = A.slice(1).reduce((s, a) => s + a.R, 0);
-  if (L) note = RL ? 'inductive points at high frequency: an inductor and R‖L are included' : 'inductive points at high frequency: an inductor is included';
+  if (L) note = 'inductive points at high frequency: an inductor is included';
   // error shown and used for the "fits poorly" mark: the points with −Z″ ≥ 0 only. The inductive points are fitted too, but there Z′ also
   // changes with frequency, which an ideal inductor cannot follow; their misfit says nothing about the semicircles. errAll = all points.
   let ss = 0, nb = 0; for (let i = sh.iInd; i < d.f.length; i++) { const z = zModel(fit.o, d.f[i]), m2 = d.zr[i] * d.zr[i] + d.zi[i] * d.zi[i] || 1; ss += ((z[0] - d.zr[i]) ** 2 + (z[1] - d.zi[i]) ** 2) / m2; nb++; }
   const errBody = nb ? 100 * Math.sqrt(ss / nb) : fit.err;
-  return {v: FITV, n: A.length, tail, tailAuto: sh.tail, L, RL, rlv: RL ? RLV : 0, R_L: RL ? fit.o.Rl : 0, nSkip, R_HFI: fit.o.R0, R_contact: A[0].R, R_ct: Rct, R_tot: A[0].R + Rct, err: errBody, errAll: fit.err, model: fit.o, note};
+  return {v: FITV, n: A.length, tail, tailAuto: sh.tail, L, nSkip, R_HFI: fit.o.R0, R_contact: A[0].R, R_ct: Rct, R_tot: A[0].R + Rct, err: errBody, errAll: fit.err, model: fit.o, note};
 }
 
 const API = {parseEIS, fitSpectrum, zModel, zarc, shape, FITV};
@@ -205,7 +188,7 @@ const POOR = 2.5;                                            // fit error (%) ab
 const S = {spectra: [], mode: 3, area: '', sym: false, ind: 'skip', view: 'nyq'};      // view: 'nyq' (−Z″ against Z′) or 'bode' (|Z| and phase against frequency)
 const bode = () => S.view === 'bode', viewName = () => (bode() ? 'Bode' : 'Nyquist');
 const fApex = a => 1 / (TWO_PI * a.tau);                     // frequency at the top of a semicircle (ωτ = 1)
-// ind: the inductive points are left out of the fit ('skip', the default), fitted with an inductor ('fit') or with an inductor and R‖L ('rl'). spectrum: {id, name, f, zr, zi, fit}
+// ind: the inductive points are left out of the fit ('skip', the default) or fitted with an inductor ('fit'). spectrum: {id, name, f, zr, zi, fit}
 let seq = 0, busy = false;
 const unit = () => (+S.area > 0 ? 'Ω cm²' : 'Ω');
 const scale = () => (+S.area > 0 ? +S.area : 1) * (S.sym ? 0.5 : 1);      // area-specific; a symmetric cell holds two identical electrodes
@@ -358,7 +341,7 @@ function build() {
     <label title="The same model is used for every spectrum of the set">model <select id="e_mode"><option value="3">3 semicircles</option><option value="2">2 semicircles</option></select></label><span class="tsep"></span>
     <label>electrode area <input type="number" id="e_area" min="0" step="any" style="width:70px" placeholder="—"> cm²</label>
     <label title="Two identical electrodes: values are divided by two"><input type="checkbox" id="e_sym"> symmetric cell (÷ 2)</label><span class="tsep"></span>
-    <label title="The points with −Z″ &lt; 0 at the high-frequency end. Left out: not used (drawn in light grey), no inductor in the model. L: all points, with an inductor. L + R‖L: all points, with an inductor and a resistor parallel to an inductor, which also follows the change of Z′ there; R_HFI is then the series resistance without that resistor. Applies to the whole set.">inductive points <select id="e_ind"><option value="skip">left out</option><option value="fit">L</option><option value="rl">L + R‖L</option></select></label><span class="tsep"></span>
+    <label title="The points with −Z″ &lt; 0 at the high-frequency end. Left out: not used (drawn in light grey), no inductor in the model. L: all points are fitted, with an inductor in the model. Applies to the whole set.">inductive points <select id="e_ind"><option value="skip">left out</option><option value="fit">L</option></select></label><span class="tsep"></span>
     <span class="seg" id="e_view" title="Nyquist: −Z″ against Z′. Bode: |Z| and phase against frequency. The pictures and the Excel file follow the plot that is shown"><button type="button" data-v="nyq">Nyquist</button><button type="button" data-v="bode">Bode</button></span>
     <span class="sp" style="display:inline-flex;gap:10px">
     <button type="button" id="e_clear">Clear</button>
@@ -372,7 +355,7 @@ function build() {
       <div class="mod" id="e_res">
         <div class="bar"><span class="t">Results</span><span class="opts gmuted" id="e_sum"></span></div>
         <div id="e_tab"></div>
-        <div class="note">R_HFI: high-frequency intercept with the Z′ axis. R_ct: summed diameters of the semicircle(s) after the first one. The first, highest-frequency semicircle (grey, contact) is not included. Width: contact + R_ct, the whole span of the semicircles. Inductive points at the high-frequency end (−Z″ &lt; 0) are left out (light grey), or fitted with an inductor (L), or with an inductor and a resistor parallel to an inductor (L + R‖L); with R‖L, R_HFI is the series resistance without that resistor. The tail is detected for each spectrum.</div>
+        <div class="note">R_HFI: high-frequency intercept with the Z′ axis. R_ct: summed diameters of the semicircle(s) after the first one. The first, highest-frequency semicircle (grey, contact) is not included. Width: contact + R_ct, the whole span of the semicircles. Inductive points at the high-frequency end (−Z″ &lt; 0) are left out (light grey), or fitted with an inductor (L). The tail is detected for each spectrum.</div>
       </div>
     </div>`;
   $('#e_file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
@@ -434,7 +417,7 @@ function renderTable() {
     tr.onclick = e => { if (e.target.classList.contains('x')) { S.spectra = S.spectra.filter(z => z !== q); render(); } else pick(q.id, 'row'); }; });
   markPick();
   const done = S.spectra.filter(good), poor = done.filter(q => q.fit.err > POOR), failed = S.spectra.filter(q => q.fit && q.fit.failed);
-  $('#e_sum').textContent = S.spectra.length ? `${S.mode} semicircles · ${S.ind === 'skip' ? 'inductive points left out · ' : S.ind === 'rl' ? 'inductive points: L + R‖L · ' : ''}${done.length} / ${S.spectra.length} fitted` : '';
+  $('#e_sum').textContent = S.spectra.length ? `${S.mode} semicircles · ${S.ind === 'skip' ? 'inductive points left out · ' : ''}${done.length} / ${S.spectra.length} fitted` : '';
   const w = $('#e_warn'), n = poor.length + failed.length, all = S.spectra.every(q => q.fit);
   if (n && all) { w.hidden = false;
     w.innerHTML = S.mode === 2 ? `<b>${n} of ${S.spectra.length} spectra fit poorly with 2 semicircles</b> (marked red). The whole set should then use 3 semicircles. <button type="button" id="e_to3" class="primary" style="margin-left:8px;padding:3px 12px">Use 3 semicircles for all</button>`
@@ -486,13 +469,13 @@ function xlsx(sheets) {                           // sheets: [{name, rows, width
 NQP.xlsx = xlsx;                                  // index.html: Export Excel of the cycling plots
 function exportBook() {
   const k = scale(), u = unit().replace('Ω', 'ohm').replace('²', '2'), n6 = v => +(+v).toPrecision(6);
-  const res = [['spectrum', `R_HFI (${u})`, `R_ct (${u})`, `Rct_1 (${u})`, `Rct_2 (${u})`, 'f at top of Rct_1 (Hz)', 'f at top of Rct_2 (Hz)', `semicircle width = R_contact + R_ct (${u})`, `R_contact (${u})`, 'f at top of R_contact (Hz)', 'semicircles', 'diffusion tail', 'fit error (%), points with -Z\'\' >= 0', 'fit error (%), all points', 'inductive points', `R_L of R‖L (${u})`]];
+  const res = [['spectrum', `R_HFI (${u})`, `R_ct (${u})`, `Rct_1 (${u})`, `Rct_2 (${u})`, 'f at top of Rct_1 (Hz)', 'f at top of Rct_2 (Hz)', `semicircle width = R_contact + R_ct (${u})`, `R_contact (${u})`, 'f at top of R_contact (Hz)', 'semicircles', 'diffusion tail', 'fit error (%), points with -Z\'\' >= 0', 'fit error (%), all points', 'inductive points']];
   for (const q of S.spectra) { const t = good(q); const A = t ? t.model.arcs : [], a1 = A[1], a2 = A[2];      // arc 0 is the contact; R_ct = Rct_1 (+ Rct_2 with 3 semicircles)
-    res.push([q.name, t ? n6(t.R_HFI * k) : '', t ? n6(t.R_ct * k) : '', a1 ? n6(a1.R * k) : '', a2 ? n6(a2.R * k) : '', a1 ? n6(fApex(a1)) : '', a2 ? n6(fApex(a2)) : '', t ? n6((t.R_contact + t.R_ct) * k) : '', t ? n6(t.R_contact * k) : '', A[0] ? n6(fApex(A[0])) : '', S.mode, t ? (t.tail ? 'yes' : 'no') : '', t ? +t.err.toFixed(2) : 'failed', t && t.errAll != null ? +t.errAll.toFixed(2) : '', t ? (t.nSkip ? `${t.nSkip} left out` : t.RL ? 'fitted with an inductor and R‖L' : t.L ? 'fitted with an inductor' : 'none') : '', t && t.RL ? n6(t.R_L * k) : '']); }
+    res.push([q.name, t ? n6(t.R_HFI * k) : '', t ? n6(t.R_ct * k) : '', a1 ? n6(a1.R * k) : '', a2 ? n6(a2.R * k) : '', a1 ? n6(fApex(a1)) : '', a2 ? n6(fApex(a2)) : '', t ? n6((t.R_contact + t.R_ct) * k) : '', t ? n6(t.R_contact * k) : '', A[0] ? n6(fApex(A[0])) : '', S.mode, t ? (t.tail ? 'yes' : 'no') : '', t ? +t.err.toFixed(2) : 'failed', t && t.errAll != null ? +t.errAll.toFixed(2) : '', t ? (t.nSkip ? `${t.nSkip} left out` : t.L ? 'fitted with an inductor' : 'none') : '']); }
   res.push([]); res.push(['Rct_1, Rct_2: diameters of the semicircles after the first one (contact), from high to low frequency; R_ct is their sum. f at top: frequency at the top of that semicircle, 1 / (2 pi tau).']);
   res.push([]); for (const c of CITE) res.push([c]);
   // one sheet for each spectrum: measured points and the fit at the same frequencies. Inductive points that were left out of the fit are not listed.
-  const used = new Set(['results']), sheets = [{name: 'Results', rows: res, widths: [34, 12, 12, 12, 12, 14, 14, 16, 14, 14, 12, 12, 14, 14, 28, 14]}];
+  const used = new Set(['results']), sheets = [{name: 'Results', rows: res, widths: [34, 12, 12, 12, 12, 14, 14, 16, 14, 14, 12, 12, 14, 14, 22]}];
   const sheetName = (nm, n) => {                  // Excel: at most 31 characters, none of [ ] : * ? / \, no ' at either end, no two alike
     const base = String(nm).replace(/[\[\]:*?\/\\]/g, '_').replace(/^'+|'+$/g, '').trim() || 'spectrum ' + n; let s = base.slice(-31);        // the end of a name is what tells the spectra of a series apart
     for (let k = 2; used.has(s.toLowerCase()); k++) { const t = ' (' + k + ')'; s = base.slice(-(31 - t.length)) + t; }
@@ -520,9 +503,9 @@ function save() {
 }
 async function restore() {
   try { const r = NQP.idb && await NQP.idb.get('eis');
-    if (r && Array.isArray(r.spectra)) { Object.assign(S, {spectra: r.spectra, mode: r.fv !== FITV ? 3 : r.mode === 2 ? 2 : 3, area: r.area || '', sym: !!r.sym, ind: /^(skip|fit|rl)$/.test(r.ind) ? r.ind : r.dv === 2 && !r.skipL ? 'fit' : 'skip', view: r.view === 'bode' ? 'bode' : 'nyq'});     // dv 2: saved after leaving out the inductive points became the default
+    if (r && Array.isArray(r.spectra)) { Object.assign(S, {spectra: r.spectra, mode: r.fv !== FITV ? 3 : r.mode === 2 ? 2 : 3, area: r.area || '', sym: !!r.sym, ind: r.ind === 'rl' ? 'skip' : /^(skip|fit)$/.test(r.ind) ? r.ind : r.dv === 2 && !r.skipL ? 'fit' : 'skip', view: r.view === 'bode' ? 'bode' : 'nyq'});     // dv 2: saved after leaving out the inductive points became the default
       seq = Math.max(r.seq || 0, r.spectra.length, ...r.spectra.map(q => +String(q.id).slice(1) || 0));      // new spectra never get the id of a restored one. Sets saved with an older fitting method start again with the default model
-      for (const q of S.spectra) if (q.fit && (q.fit.v !== FITV || (r.dv !== 2 && !r.skipL) || (q.fit.RL && q.fit.rlv !== RLV))) q.fit = null;        // fitted with an older method: fit again
+      for (const q of S.spectra) if (q.fit && (q.fit.v !== FITV || (r.dv !== 2 && !r.skipL) || q.fit.RL)) q.fit = null;                // RL: fitted with the R‖L element of builds 70–71, which was taken out        // fitted with an older method: fit again
       if ($('#e_area')) { $('#e_area').value = S.area; $('#e_sym').checked = S.sym; $('#e_ind').value = S.ind; } } } catch {}
   ready = true;
 }
