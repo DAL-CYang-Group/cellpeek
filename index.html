@@ -398,15 +398,15 @@ window.putPic = async (canvas, name, copyBtn) => {
 </section>
 
 <script src="static/uPlot.iife.min.js"></script>
-<script src="config.js?v=0.4.3&b=73"></script>
-<script src="versions.js?v=0.4.3&b=73"></script>
-<script src="data.js?v=0.4.3&b=73"></script>
-<script src="auth.js?v=0.4.3&b=73"></script>
-<script src="find.js?v=0.4.3&b=73"></script>
-<script src="raman.js?v=0.4.3&b=73"></script>
-<script src="xps.js?v=0.4.3&b=73"></script>
-<script src="eis.js?v=0.4.3&b=73"></script>
-<script src="drt.js?v=0.4.3&b=73"></script>
+<script src="config.js?v=0.4.3&b=74"></script>
+<script src="versions.js?v=0.4.3&b=74"></script>
+<script src="data.js?v=0.4.3&b=74"></script>
+<script src="auth.js?v=0.4.3&b=74"></script>
+<script src="find.js?v=0.4.3&b=74"></script>
+<script src="raman.js?v=0.4.3&b=74"></script>
+<script src="xps.js?v=0.4.3&b=74"></script>
+<script src="eis.js?v=0.4.3&b=74"></script>
+<script src="drt.js?v=0.4.3&b=74"></script>
 <dialog id="upd" class="small">
   <div class="eh"><span>New version of CellPeek</span><button type="button" id="upd_x">✕</button></div>
   <div class="sb"><p id="upd_txt">A newer version of CellPeek is available.</p>
@@ -1047,7 +1047,8 @@ async function cyclePlots(m, s, el, K) {     // one plot for each cell, one colo
     const ks = cycleList(s, c), box = document.createElement('div'); box.className = 'dq-cell';
     box.innerHTML = `<div class="hrow"><div class="head" style="color:${c.color}" title="${c.file}">${c.bc} <span>${c.file}</span></div><button type="button" class="expbtn" title="Export this plot as PNG">Export PNG</button></div><div class="pp"></div><div class="cyc-legend"></div>`;
     grid.appendChild(box);
-    if (!ks.length) { $('.pp', box).innerHTML = '<div class="note">No data for these cycles</div>'; continue; }
+    if (!ks.length) { const have = [...curveCycles(c)].sort((a, b) => a - b);         // say which cycles the file does hold, so the range can be put right
+      $('.pp', box).innerHTML = `<div class="note">${have.length ? `No data for these cycles · this file has ${have.length === 1 ? 'cycle ' + have[0] : 'cycles ' + have[0] + ' to ' + have[have.length - 1]}` : 'No cycle with a charge or discharge curve in this file yet'}</div>`; continue; }
     const vq = await ensureVQ(c, ks), ser = [], items = []; let arrs = [];
     ks.forEach((k, i) => {
       const col = vcolor(ks.length > 1 ? i / (ks.length - 1) : 0), e = vq[k]; if (!e) return;
@@ -1083,9 +1084,9 @@ async function drawModule(m) {          // returns true if it redrew
   if (r && r.sig === sig) return false;
   const d = $('#mod-' + m.id), el = $('.plot', d), s = Object.assign(settings(m), LIM[m.id] || {});
   if (r) r.plots.forEach(p => p.destroy());
-  if (sig === 'off') { el.innerHTML = ''; $('.note', d).textContent = ''; rendered[m.id] = {sig, plots: []}; return false; }
+  if (sig === 'off') { el.innerHTML = ''; $(':scope > .note', d).textContent = ''; rendered[m.id] = {sig, plots: []}; return false; }
   const out = m.per ? await cyclePlots(m, s, el, m.id === 'vq' ? vqKind(s) : dqdvKind(s)) : scatterPlot(m, s, el);
-  $('.note', d).textContent = out.note || ''; rendered[m.id] = {sig, plots: out.plots}; return true;
+  $(':scope > .note', d).textContent = out.note || ''; rendered[m.id] = {sig, plots: out.plots}; return true;     // the module's own note, not a message inside the plot of a cell
 }
 async function renderOne(m) { try { if (await drawModule(m)) status(`Redrew: ${m.title}`); } catch (e) { status('Error: ' + e.message); } showDirty(); saveNeware(); }
 let plotting = false, plotAgain = false, loggedCells = '';
